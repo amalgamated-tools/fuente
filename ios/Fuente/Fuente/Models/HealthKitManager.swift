@@ -68,9 +68,37 @@ class HealthKitManager: ObservableObject {
         do {
             // Serialize the entire structure into a lightning-fast binary stream
             let binaryData = try payload.serializedData()
+            self.statusMessage = "Streaming bytes to Home Lab..."
+            
+            // 3. Set up the networking request (REPLACE with your Mac's Local IP!)
+            let macIP = "192.168.1.46" // <-- Swap this with your actual ipconfig output!
+            guard let url = URL(string: "http://\(macIP):8080/api/v1/health/export") else {
+                self.statusMessage = "❌ Invalid endpoint URL configuration"
+                self.isExporting = false
+                return nil
+            }
+            
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            // Inform the Go server it's receiving a raw binary protobuf stream
+            request.setValue("application/x-protobuf", forHTTPHeaderField: "Content-Type")
+            request.httpBody = binaryData
+            
+            // 4. Transmit the payload over the network
+            let (responseData, response) = try await URLSession.shared.data(for: request)
+            
+            if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 {
+                let serverReply = String(data: responseData, encoding: .utf8) ?? "OK"
+                self.statusMessage = "🚀 Success: \(serverReply)"
+            } else {
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                self.statusMessage = "❌ Server rejected payload with status: \(code)"
+            }
+            
             self.isExporting = false
-            self.statusMessage = "Export complete! Total records: \(allRecords.count)"
             return binaryData
+//            self.statusMessage = "Export complete! Total records: \(allRecords.count)"
+//            return binaryData
         } catch {
             self.isExporting = false
             self.statusMessage = "Protobuf serialization failed."

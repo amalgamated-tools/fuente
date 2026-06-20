@@ -33,9 +33,22 @@
 		BE76BDA02FE6FA740013DC33 /* FuenteUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FuenteUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		BE5A05E52FE70D6D001DC7EB /* Exceptions for "Fuente" folder in "Fuente" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = BE76BD882FE6FA730013DC33 /* Fuente */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		BE76BD8B2FE6FA730013DC33 /* Fuente */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				BE5A05E52FE70D6D001DC7EB /* Exceptions for "Fuente" folder in "Fuente" target */,
+			);
 			path = Fuente;
 			sourceTree = "<group>";
 		};
@@ -408,6 +421,7 @@
 				DEVELOPMENT_TEAM = T2TUHK85Y7;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Fuente/Info.plist;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "This app exports your historical health metrics directly to local and self-hosted destinations for personal data archiving.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -442,6 +456,7 @@
 				DEVELOPMENT_TEAM = T2TUHK85Y7;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Fuente/Info.plist;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "This app exports your historical health metrics directly to local and self-hosted destinations for personal data archiving.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
