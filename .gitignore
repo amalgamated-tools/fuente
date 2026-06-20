@@ -10,7 +10,8 @@ Icon_
 # iOS / Xcode (Fuente App)
 # ====================================================================
 # User-specific Xcode overrides (Crucial)
-*.xcuserdata
+**/xcuserdata/
+**/*.xcuserdata/
 *.xcuserstate
 *.xcworkspace
 *.mode1v3
