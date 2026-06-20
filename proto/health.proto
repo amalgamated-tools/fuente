@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package health;
+
+// Go package configuration updated to match go.mod path
+option go_package = "github.com/amalgamated-tools/fuente/backend/internal/pb";
+
+import "google/protobuf/timestamp.proto";
+
+message HealthRecord {
+  string type = 1;
+  double value = 2;
+  string unit = 3;
+  google.protobuf.Timestamp timestamp = 4;
+}
+
+message HealthExportPayload {
+  string user_id = 1;
+  repeated HealthRecord records = 2;
+}

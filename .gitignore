@@ -1,0 +1,53 @@
+# ====================================================================
+# macOS System Files
+# ====================================================================
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon_
+
+# ====================================================================
+# iOS / Xcode (Fuente App)
+# ====================================================================
+# User-specific Xcode overrides (Crucial)
+*.xcuserdata
+*.xcuserstate
+*.xcworkspace
+*.mode1v3
+*.mode2v3
+*.storyboarduserstate
+*.perspectivev3
+xcschemes/
+
+# Xcode database and build caches
+DerivedData/
+build/
+Index/
+Logs/
+Artifacts/
+*.moved-aside
+*.xccheckout
+*.xcscmblueprint
+
+# Swift Package Manager build artifacts
+.build/
+.swiftpm/
+
+# ====================================================================
+# Go Backend (Fuente Server)
+# ====================================================================
+# Compiled binaries
+backend/bin/
+backend/**/bin/
+# Common binary names
+backend/main
+backend/server
+backend/fuente-server
+
+# Local environment variables (API secrets, DB passwords)
+*.env
+*.env.local
+
+# Go test coverage and profiles
+*.out
+*.prof
