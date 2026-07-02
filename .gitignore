@@ -18,7 +18,8 @@ Icon_
 *.mode2v3
 *.storyboarduserstate
 *.perspectivev3
-xcschemes/
+# Ignore user schemes only; shared schemes (xcshareddata) must be committed.
+**/xcuserdata/**/xcschemes/
 
 # Xcode database and build caches
 DerivedData/

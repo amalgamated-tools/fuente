@@ -1,0 +1,89 @@
+name: iOS CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - "proto/**"
+      - ".github/workflows/ios-ci.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - "proto/**"
+      - ".github/workflows/ios-ci.yml"
+
+jobs:
+  build-test:
+    name: Build & Test
+    # The app targets iOS 26.5, so it needs a runner image with an Xcode 26
+    # toolchain and matching iOS simulator runtime.
+    runs-on: macos-26
+    env:
+      PROJECT: ios/Fuente/Fuente.xcodeproj
+      SCHEME: Fuente
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Select newest installed Xcode
+        run: |
+          latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$latest" ]; then
+            echo "No Xcode_*.app found; using current selection." >&2
+          else
+            echo "Selecting $latest"
+            sudo xcode-select -s "$latest/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      - name: Resolve an iPhone simulator (by UDID)
+        id: sim
+        run: |
+          set -euo pipefail
+          # Newest available iOS runtime the selected Xcode ships.
+          runtime=$(xcrun simctl list runtimes iOS available -j \
+            | jq -r '.runtimes | sort_by(.version) | last | .identifier')
+          if [ -z "$runtime" ] || [ "$runtime" = "null" ]; then
+            echo "No available iOS simulator runtime found." >&2
+            xcrun simctl list runtimes
+            exit 1
+          fi
+          echo "iOS runtime: $runtime"
+
+          # Reuse an existing iPhone on that runtime, or create one.
+          udid=$(xcrun simctl list devices "$runtime" -j \
+            | jq -r --arg rt "$runtime" \
+              '.devices[$rt][]? | select(.isAvailable==true and (.name|startswith("iPhone"))) | .udid' \
+            | head -1)
+          if [ -z "$udid" ] || [ "$udid" = "null" ]; then
+            # Pick the highest-numbered iPhone model so it is compatible with
+            # the newest iOS runtime (document order can yield old, incompatible
+            # models like iPhone 6s Plus).
+            devtype=$(xcrun simctl list devicetypes -j \
+              | jq -r '[.devicetypes[]
+                        | select(.name|test("^iPhone [0-9]"))
+                        | {id:.identifier, n:(.name|capture("iPhone (?<num>[0-9]+)").num|tonumber)}]
+                       | sort_by(.n) | last | .id')
+            echo "Creating simulator ($devtype on $runtime)"
+            udid=$(xcrun simctl create "ci-iphone" "$devtype" "$runtime")
+          fi
+          echo "Simulator UDID: $udid"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Build & Test
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-results
+          path: TestResults.xcresult
+          if-no-files-found: ignore
