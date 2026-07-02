@@ -98,7 +98,8 @@ class HealthKitManager: ObservableObject {
         let heartRate = HKQuantityType.quantityType(forIdentifier: .heartRate)!
         let stepCount = HKQuantityType.quantityType(forIdentifier: .stepCount)!
         let bodyMass = HKQuantityType.quantityType(forIdentifier: .bodyMass)!
-        let writeTypes: Set<HKSampleType> = [heartRate, stepCount, bodyMass]
+        let sleep = HKCategoryType.categoryType(forIdentifier: .sleepAnalysis)!
+        let writeTypes: Set<HKSampleType> = [heartRate, stepCount, bodyMass, sleep]
         
         do {
             try await healthStore.requestAuthorization(toShare: writeTypes, read: typesToRead)
@@ -131,6 +132,14 @@ class HealthKitManager: ObservableObject {
             type: bodyMass,
             quantity: HKQuantity(unit: .gramUnit(with: .kilo), doubleValue: 74.5),
             start: now, end: now))
+        
+        // A category sample: ~7 hours of sleep ending this morning.
+        let sleepEnd = now.addingTimeInterval(-3600)
+        let sleepStart = sleepEnd.addingTimeInterval(-7 * 3600)
+        samples.append(HKCategorySample(
+            type: sleep,
+            value: HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue,
+            start: sleepStart, end: sleepEnd))
         
         do {
             try await healthStore.save(samples)
