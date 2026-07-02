@@ -25,11 +25,15 @@ struct HealthKitManagerTests {
         #expect(manager.statusMessage == "Ready")
     }
 
-    // DEBUG builds cap samples for fast iteration; the test bundle is DEBUG.
+    // DEBUG builds cap samples for fast iteration; Release builds have no cap.
     @Test func debugSampleLimitIsCapped() {
         let manager = HealthKitManager()
 
+#if DEBUG
         #expect(manager.sampleLimit == 10)
+#else
+        #expect(manager.sampleLimit == nil)
+#endif
     }
 
     // The configured type lists should be non-empty and free of duplicates so
@@ -70,16 +74,16 @@ struct HealthKitManagerTests {
     }
 
     // Spot-check a few representative identifiers that the app depends on.
-    @Test func typesToReadContainsKeyIdentifiers() {
+    @Test func typesToReadContainsKeyIdentifiers() throws {
         let manager = HealthKitManager()
         let types = manager.typesToRead
 
-        let heartRate = HKQuantityType.quantityType(forIdentifier: .heartRate)
-        let stepCount = HKQuantityType.quantityType(forIdentifier: .stepCount)
-        let sleep = HKCategoryType.categoryType(forIdentifier: .sleepAnalysis)
+        let heartRate = try #require(HKQuantityType.quantityType(forIdentifier: .heartRate))
+        let stepCount = try #require(HKQuantityType.quantityType(forIdentifier: .stepCount))
+        let sleep = try #require(HKCategoryType.categoryType(forIdentifier: .sleepAnalysis))
 
-        #expect(heartRate != nil && types.contains(heartRate!))
-        #expect(stepCount != nil && types.contains(stepCount!))
-        #expect(sleep != nil && types.contains(sleep!))
+        #expect(types.contains(heartRate))
+        #expect(types.contains(stepCount))
+        #expect(types.contains(sleep))
     }
 }
