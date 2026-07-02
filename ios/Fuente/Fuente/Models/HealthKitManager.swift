@@ -247,7 +247,18 @@ class HealthKitManager: ObservableObject {
             return binaryData
 //            self.statusMessage = "Export complete! Total records: \(allRecords.count)"
 //            return binaryData
+        } catch let urlError as URLError {
+            // Network-layer failure (server down, unreachable host, cancelled, etc.)
+            self.isExporting = false
+            if urlError.code == .cancelled || Task.isCancelled {
+                self.statusMessage = "Export cancelled."
+            } else {
+                self.statusMessage = "❌ Network error: \(urlError.localizedDescription)"
+                print("Network error (\(urlError.code.rawValue)): \(urlError)")
+            }
+            return nil
         } catch {
+            // Anything else here is a Protobuf serialization failure.
             self.isExporting = false
             if Task.isCancelled {
                 self.statusMessage = "Export cancelled."
