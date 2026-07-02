@@ -30,6 +30,11 @@ go test ./internal/ingest -run TestName   # run a single test
 go run ./cmd/server     # start on :8080
 ```
 
+From the repo root, a `Makefile` wraps the common tasks: `make dev` runs the
+server with live reload via [air](https://github.com/air-verse/air)
+(auto-installing it if missing, config in `backend/.air.toml`), and
+`make run` / `make build` / `make test` / `make protos` mirror the commands above.
+
 - Module path is `github.com/amalgamated-tools/fuente`, so internal imports are `.../internal/api`, `.../internal/pb`, etc. — there is **no** `backend/` segment in import paths even though the code lives under `backend/`.
 - Uses only the Go standard library `net/http` (no web framework). Routes are registered in `cmd/server/main.go`.
 - `internal/api` holds HTTP handlers on `HealthHandler`; `internal/ingest` stream-parses the Apple Health `export.xml` out of an uploaded zip; `internal/storage` defines the target row shape (`NormalizedMetric`) — persistence is not yet wired up.

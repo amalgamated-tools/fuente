@@ -12,6 +12,17 @@ class HealthKitManager: ObservableObject {
     @Published var statusMessage = "Ready"
     @Published var exportProgress: Double = 0.0 // Tracks between 0.0 and 1.0
     
+    // Max samples fetched per HealthKit type. Capped in DEBUG builds for fast
+    // iteration; unlimited in release so a full export is streamed.
+    #if DEBUG
+    var sampleLimit: Int? = 10
+    #else
+    var sampleLimit: Int? = nil
+    #endif
+    
+    // Holds the in-flight export so it can be cancelled from the UI.
+    private var exportTask: Task<Void, Never>?
+    
     let fullQuantityTypes: [HKQuantityTypeIdentifier] = [
         // Vital Signs & Body Metrics
         .heartRate, .restingHeartRate, .walkingHeartRateAverage, .heartRateVariabilitySDNN,
@@ -43,14 +54,20 @@ class HealthKitManager: ObservableObject {
         .environmentalAudioExposureEvent, .toothbrushingEvent, .handwashingEvent
     ]
     
-//    // Define the core data types Fuente will collect
-    let typesToRead: Set<HKSampleType> = [
-//        HKQuantityType.quantityType(forIdentifier: .heartRate)!,
-//        HKQuantityType.quantityType(forIdentifier: .stepCount)!,
-//        HKQuantityType.quantityType(forIdentifier: .bodyMass)!,
-//        HKCategoryType.categoryType(forIdentifier: .sleepAnalysis)!
-    ]
-//
+    // Every HealthKit sample type Fuente reads: all quantity + category
+    // types above, plus workouts. Used for both authorization and export so
+    // we request permission for exactly what we later query.
+    var typesToRead: Set<HKSampleType> {
+        var types: Set<HKSampleType> = []
+        for id in fullQuantityTypes {
+            if let type = HKQuantityType.quantityType(forIdentifier: id) { types.insert(type) }
+        }
+        for id in fullCategoryTypes {
+            if let type = HKCategoryType.categoryType(forIdentifier: id) { types.insert(type) }
+        }
+        types.insert(HKObjectType.workoutType())
+        return types
+    }
     
     
     func requestAuthorization() async {
@@ -68,27 +85,41 @@ class HealthKitManager: ObservableObject {
         }
     }
     
+    // Kicks off an export, retaining the Task so it can be cancelled.
+    func startExport() {
+        guard exportTask == nil else { return }
+        exportTask = Task { [weak self] in
+            _ = await self?.exportAllData()
+            self?.exportTask = nil
+        }
+    }
+    
+    // Cancels an in-flight export and resets UI state.
+    func cancelExport() {
+        exportTask?.cancel()
+        exportTask = nil
+        self.isExporting = false
+        self.exportProgress = 0.0
+        self.statusMessage = "Export cancelled."
+    }
+    
     func exportAllData() async -> Data? {
         self.isExporting = true
         self.exportProgress = 0.0
         
-        var typesToRead: Set<HKSampleType> = Set()
-
-        for id in fullQuantityTypes {
-            if let type = HKQuantityType.quantityType(forIdentifier: id) { typesToRead.insert(type) }
-        }
-        for id in fullCategoryTypes {
-            if let type = HKCategoryType.categoryType(forIdentifier: id) { typesToRead.insert(type) }
-        }
-        // Add standalone types
-        typesToRead.insert(HKObjectType.workoutType())
-        
+        let typesToRead = self.typesToRead
         
         var allRecords = [Health_HealthRecord]()
         
         let totalTypes = Double(typesToRead.count)
         
         for (index, sampleType) in typesToRead.enumerated() {
+            if Task.isCancelled {
+                self.isExporting = false
+                self.statusMessage = "Export cancelled."
+                return nil
+            }
+            
             let friendlyName = sampleType.identifier
                 .replacingOccurrences(of: "HKQuantityTypeIdentifier", with: "")
                 .replacingOccurrences(of: "HKCategoryTypeIdentifier", with: "")
@@ -117,7 +148,7 @@ class HealthKitManager: ObservableObject {
             self.statusMessage = "Streaming bytes to Home Lab..."
             
             // 3. Set up the networking request (REPLACE with your Mac's Local IP!)
-            let macIP = "192.168.1.46" // <-- Swap this with your actual ipconfig output!
+            let macIP = "192.168.1.251" // <-- Swap this with your actual ipconfig output!
             guard let url = URL(string: "http://\(macIP):8080/api/v1/health/export") else {
                 self.statusMessage = "❌ Invalid endpoint URL configuration"
                 self.isExporting = false
@@ -147,8 +178,12 @@ class HealthKitManager: ObservableObject {
 //            return binaryData
         } catch {
             self.isExporting = false
-            self.statusMessage = "Protobuf serialization failed."
-            print("Serialization error: \(error)")
+            if Task.isCancelled {
+                self.statusMessage = "Export cancelled."
+            } else {
+                self.statusMessage = "Protobuf serialization failed."
+                print("Serialization error: \(error)")
+            }
             return nil
         }
     }
@@ -157,7 +192,7 @@ class HealthKitManager: ObservableObject {
         let descriptor = HKSampleQueryDescriptor(
             predicates: [.sample(type: sampleType)],
             sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)],
-            limit: 10
+            limit: sampleLimit ?? HKObjectQueryNoLimit
         )
         
         do {
