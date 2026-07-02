@@ -16,7 +16,7 @@ func NewHealthHandler() *HealthHandler {
 	return &HealthHandler{}
 }
 
-func (h *HealthHandler) ExportHealthData(w http.ResponseWriter, r *http.Request) {
+func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request) {
 	// 1. Only allow POST requests
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)

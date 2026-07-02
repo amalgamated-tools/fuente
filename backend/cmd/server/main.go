@@ -11,7 +11,9 @@ func main() {
 	healthHandler := api.NewHealthHandler()
 
 	// Bind the endpoint route
-	http.HandleFunc("/api/v1/health/export", healthHandler.ExportHealthData)
+	http.HandleFunc("/api/v1/tracks/stream", healthHandler.StreamHealthData)
+
+	http.HandleFunc("/api/v1/tracks/ingest", healthHandler.HandleZipImport)
 
 	port := ":8080"
 	log.Printf("🚀 Fuente server starting on port %s...\n", port)

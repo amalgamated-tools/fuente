@@ -1,0 +1,60 @@
+package api
+
+import (
+	"log"
+	"net/http"
+
+	"github.com/amalgamated-tools/fuente/internal/ingest"
+)
+
+// MaxMemory specifies the maximum amount of memory (32MB)
+// to use when parsing the multi-part form. Any data beyond
+// this is streamed to temporary files on disk.
+const MaxMemory = 32 << 20
+
+func (h *HealthHandler) HandleZipImport(w http.ResponseWriter, r *http.Request) {
+	// 1. Enforce POST method
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	log.Printf("📥 Received zip file import request from %s\n", r.RemoteAddr)
+
+	// 2. Parse the multi-part form data with a strict memory limit
+	err := r.ParseMultipartForm(MaxMemory)
+	if err != nil {
+		http.Error(w, "Failed to parse form: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	// 3. Retrieve the file from the form data using the expected key name
+	// This matches the key used by curl (-F "file=@export.zip") or an iOS upload
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		http.Error(w, "Missing file parameter in form-data", http.StatusBadRequest)
+		return
+	}
+	defer file.Close()
+	contentType := header.Header.Get("Content-Type")
+	if contentType != "application/zip" &&
+		contentType != "application/x-zip-compressed" &&
+		contentType != "application/octet-stream" { // <-- Add this to allow iOS Shortcuts to pass
+		http.Error(w, "Invalid file format. Must be a .zip archive", http.StatusBadRequest)
+		return
+	}
+	log.Printf("✅ File format is valid: %s\n", contentType)
+
+	// 5. Hand off the file header to your stream-processing engine
+	log.Printf("📦 Processing zip file: %s\n", header.Filename)
+	err = ingest.ProcessHealthZip(header)
+	if err != nil {
+		http.Error(w, "Failed to process health data: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	// 6. Return a successful chunked/accepted status
+	w.WriteHeader(http.StatusOK)
+	w.Header().Set("Content-Type", "application/json")
+	w.Write([]byte(`{"status":"success","message":"Historical health data imported successfully"}`))
+}

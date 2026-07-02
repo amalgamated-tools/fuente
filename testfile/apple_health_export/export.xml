@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE HealthData [
+  <!ELEMENT HealthData (ExportDate,Me,(Record)*)>
+  <!ATTLIST HealthData locale CDATA #REQUIRED>
+  <!ELEMENT ExportDate EMPTY>
+  <!ATTLIST ExportDate value CDATA #REQUIRED>
+  <!ELEMENT Me EMPTY>
+]>
+<HealthData locale="en_US">
+  <ExportDate value="2026-06-20 12:00:00 -0400"/>
+  <Me value=""/>
+  
+  <Record type="HKQuantityTypeIdentifierHeartRate" value="72" unit="count/min" startDate="2026-06-20 12:01:00 -0400" endDate="2026-06-20 12:01:05 -0400"/>
+  <Record type="HKQuantityTypeIdentifierHeartRate" value="75" unit="count/min" startDate="2026-06-20 12:02:00 -0400" endDate="2026-06-20 12:02:05 -0400"/>
+  
+  <Record type="HKQuantityTypeIdentifierStepCount" value="120" unit="count" startDate="2026-06-20 12:05:00 -0400" endDate="2026-06-20 12:10:00 -0400"/>
+</HealthData>

@@ -12,13 +12,46 @@ class HealthKitManager: ObservableObject {
     @Published var statusMessage = "Ready"
     @Published var exportProgress: Double = 0.0 // Tracks between 0.0 and 1.0
     
-    // Define the core data types Fuente will collect
-    let typesToRead: Set<HKSampleType> = [
-        HKQuantityType.quantityType(forIdentifier: .heartRate)!,
-        HKQuantityType.quantityType(forIdentifier: .stepCount)!,
-        HKQuantityType.quantityType(forIdentifier: .bodyMass)!,
-        HKCategoryType.categoryType(forIdentifier: .sleepAnalysis)!
+    let fullQuantityTypes: [HKQuantityTypeIdentifier] = [
+        // Vital Signs & Body Metrics
+        .heartRate, .restingHeartRate, .walkingHeartRateAverage, .heartRateVariabilitySDNN,
+        .bloodPressureSystolic, .bloodPressureDiastolic, .bodyTemperature, .basalBodyTemperature,
+        .oxygenSaturation, .respiratoryRate, .bloodGlucose, .bodyMass, .height, .bodyMassIndex, .bodyFatPercentage,
+        .leanBodyMass,
+        
+        // Activity & Mobility
+        .stepCount, .distanceWalkingRunning, .distanceCycling, .distanceWheelchair,
+        .basalEnergyBurned, .activeEnergyBurned, .flightsClimbed, .nikeFuel,
+        .appleExerciseTime, .appleMoveTime, .appleStandTime,
+        .walkingSpeed, .walkingStepLength, .walkingAsymmetryPercentage, .appleWalkingSteadiness,
+        .sixMinuteWalkTestDistance, .stairAscentSpeed, .stairDescentSpeed,
+        
+        // Nutrition
+        .dietaryEnergyConsumed, .dietaryCarbohydrates, .dietaryFatTotal, .dietaryProtein,
+        .dietaryFatSaturated, .dietaryFatPolyunsaturated, .dietaryFatMonounsaturated,
+        .dietaryCholesterol, .dietarySodium, .dietaryPotassium, .dietaryFiber, .dietarySugar,
+        .dietaryWater, .dietaryVitaminC, .dietaryCalcium, .dietaryIron,
+        
+        // Hearing & Environment
+        .environmentalAudioExposure, .headphoneAudioExposure, .underwaterDepth, .waterTemperature
     ]
+
+    let fullCategoryTypes: [HKCategoryTypeIdentifier] = [
+        .sleepAnalysis, .appleStandHour, .cervicalMucusQuality, .ovulationTestResult,
+        .menstrualFlow, .intermenstrualBleeding, .sexualActivity, .mindfulSession,
+        .highHeartRateEvent, .lowHeartRateEvent, .irregularHeartRhythmEvent,
+        .environmentalAudioExposureEvent, .toothbrushingEvent, .handwashingEvent
+    ]
+    
+//    // Define the core data types Fuente will collect
+    let typesToRead: Set<HKSampleType> = [
+//        HKQuantityType.quantityType(forIdentifier: .heartRate)!,
+//        HKQuantityType.quantityType(forIdentifier: .stepCount)!,
+//        HKQuantityType.quantityType(forIdentifier: .bodyMass)!,
+//        HKCategoryType.categoryType(forIdentifier: .sleepAnalysis)!
+    ]
+//
+    
     
     func requestAuthorization() async {
         guard HKHealthStore.isHealthDataAvailable() else {
@@ -38,6 +71,19 @@ class HealthKitManager: ObservableObject {
     func exportAllData() async -> Data? {
         self.isExporting = true
         self.exportProgress = 0.0
+        
+        var typesToRead: Set<HKSampleType> = Set()
+
+        for id in fullQuantityTypes {
+            if let type = HKQuantityType.quantityType(forIdentifier: id) { typesToRead.insert(type) }
+        }
+        for id in fullCategoryTypes {
+            if let type = HKCategoryType.categoryType(forIdentifier: id) { typesToRead.insert(type) }
+        }
+        // Add standalone types
+        typesToRead.insert(HKObjectType.workoutType())
+        
+        
         var allRecords = [Health_HealthRecord]()
         
         let totalTypes = Double(typesToRead.count)
