@@ -35,7 +35,11 @@ func (h *HealthHandler) HandleZipImport(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Missing file parameter in form-data", http.StatusBadRequest)
 		return
 	}
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			log.Printf("❌ Failed to close file: %v\n", err)
+		}
+	}()
 	contentType := header.Header.Get("Content-Type")
 	if contentType != "application/zip" &&
 		contentType != "application/x-zip-compressed" &&
@@ -54,7 +58,9 @@ func (h *HealthHandler) HandleZipImport(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// 6. Return a successful chunked/accepted status
-	w.WriteHeader(http.StatusOK)
 	w.Header().Set("Content-Type", "application/json")
-	w.Write([]byte(`{"status":"success","message":"Historical health data imported successfully"}`))
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write([]byte(`{"status":"success","message":"Historical health data imported successfully"}`)); err != nil {
+		log.Printf("❌ Failed to write response: %v\n", err)
+	}
 }
