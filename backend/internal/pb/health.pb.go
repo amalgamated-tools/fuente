@@ -599,7 +599,7 @@ const file_health_proto_rawDesc = "" +
 	"\bend_date\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\aendDate\"^\n" +
 	"\x13HealthExportPayload\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12.\n" +
-	"\arecords\x18\x02 \x03(\v2\x14.health.HealthRecordR\arecordsB9Z7github.com/amalgamated-tools/fuente/backend/internal/pbb\x06proto3"
+	"\arecords\x18\x02 \x03(\v2\x14.health.HealthRecordR\arecordsB1Z/github.com/amalgamated-tools/fuente/internal/pbb\x06proto3"
 
 var (
 	file_health_proto_rawDescOnce sync.Once

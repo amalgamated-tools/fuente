@@ -7,7 +7,7 @@ set -euo pipefail
 
 # 1. Generate Go models (go_package + module option place the file in backend/internal/pb).
 protoc --proto_path=proto \
-  --go_out=. --go_opt=module=github.com/amalgamated-tools/fuente \
+  --go_out=./backend --go_opt=module=github.com/amalgamated-tools/fuente \
   health.proto
 
 # 2. Generate Swift models (overwrites the Xcode model file in place).

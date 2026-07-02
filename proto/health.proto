@@ -2,8 +2,7 @@ syntax = "proto3";
 
 package health;
 
-// Go package configuration updated to match go.mod path
-option go_package = "github.com/amalgamated-tools/fuente/backend/internal/pb";
+option go_package = "github.com/amalgamated-tools/fuente/internal/pb";
 
 import "google/protobuf/timestamp.proto";
 
