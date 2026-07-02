@@ -84,6 +84,14 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 // payload is visible during ingest. Optional sub-messages (source, device,
 // workout, metadata) are only printed when present.
 func logRecord(n int, record *pb.HealthRecord) {
+	const maxRecordsToLog = 50
+	if n > maxRecordsToLog {
+		if n == maxRecordsToLog+1 {
+			log.Printf("   ... skipping record logs after %d records\n", maxRecordsToLog)
+		}
+		return
+	}
+
 	tsStr := "<unset>"
 	if ts := record.GetTimestamp(); ts != nil {
 		tsStr = ts.AsTime().Local().String()
