@@ -446,9 +446,8 @@ class HealthKitManager: ObservableObject {
         source.name = revision.source.name
         source.bundleIdentifier = revision.source.bundleIdentifier
         source.version = revision.version ?? ""
-        if let os = revision.operatingSystemVersion as OperatingSystemVersion? {
-            source.operatingSystemVersion = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
-        }
+        let os = revision.operatingSystemVersion
+        source.operatingSystemVersion = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
         return source
     }
 
@@ -480,11 +479,8 @@ class HealthKitManager: ObservableObject {
             .distanceWalkingRunning, .distanceCycling, .distanceSwimming,
             .distanceWheelchair, .distanceDownhillSnowSports
         ]
-        for identifier in distanceTypes {
-            if let distance = workoutSum(workout, identifier, unit: .meter()) {
-                info.totalDistance = distance
-                break
-            }
+        info.totalDistance = distanceTypes.reduce(0) { total, identifier in
+            total + (workoutSum(workout, identifier, unit: .meter()) ?? 0)
         }
         if let flights = workoutSum(workout, .flightsClimbed, unit: .count()) {
             info.totalFlightsClimbed = flights

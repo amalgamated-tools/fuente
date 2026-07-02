@@ -8,6 +8,7 @@ import (
 
 	"github.com/amalgamated-tools/fuente/internal/pb"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // HealthHandler handles incoming HealthKit telemetry data streams
@@ -80,6 +81,14 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 	}
 }
 
+// formatTimestamp renders a protobuf timestamp for logging, or "<unset>" if absent.
+func formatTimestamp(ts *timestamppb.Timestamp) string {
+	if ts == nil {
+		return "<unset>"
+	}
+	return ts.AsTime().Local().String()
+}
+
 // logRecord emits every field carried on a HealthRecord so the full wire
 // payload is visible during ingest. Optional sub-messages (source, device,
 // workout, metadata) are only printed when present.
@@ -92,28 +101,20 @@ func logRecord(n int, record *pb.HealthRecord) {
 		return
 	}
 
-	tsStr := "<unset>"
-	if ts := record.GetTimestamp(); ts != nil {
-		tsStr = ts.AsTime().Local().String()
-	}
-	startStr := tsStr
-	if ts := record.GetStartDate(); ts != nil {
-		startStr = ts.AsTime().Local().String()
-	}
-	endStr := tsStr
-	if ts := record.GetEndDate(); ts != nil {
-		endStr = ts.AsTime().Local().String()
-	}
+	tsStr := formatTimestamp(record.GetTimestamp())
+	startStr := formatTimestamp(record.GetStartDate())
+	endStr := formatTimestamp(record.GetEndDate())
 
-	log.Printf("   [%d] %s | Type: %s | Value: %.2f %s | Time: %s\n",
+	log.Printf("   [%d] %s | Type: %s | Value: %.2f %s | Time: %s | Interval: %s → %s\n",
 		n,
 		record.GetUuid(),
 		record.GetType(),
 		record.GetValue(),
 		record.GetUnit(),
 		tsStr,
+		startStr,
+		endStr,
 	)
-	log.Printf("       ⏱  Interval: %s → %s\n", startStr, endStr)
 	if c := record.GetCount(); c != 0 {
 		log.Printf("       #  Count: %d\n", c)
 	}
@@ -157,18 +158,11 @@ func logRecord(n int, record *pb.HealthRecord) {
 			w.GetTotalSwimmingStrokeCount(),
 		)
 		for j, ev := range w.GetEvents() {
-			startStr, endStr := "<unset>", "<unset>"
-			if ts := ev.GetStartDate(); ts != nil {
-				startStr = ts.AsTime().Local().String()
-			}
-			if ts := ev.GetEndDate(); ts != nil {
-				endStr = ts.AsTime().Local().String()
-			}
 			log.Printf("          ↳ event[%d] type=%d %s → %s\n",
 				j+1,
 				ev.GetType(),
-				startStr,
-				endStr,
+				formatTimestamp(ev.GetStartDate()),
+				formatTimestamp(ev.GetEndDate()),
 			)
 		}
 	}

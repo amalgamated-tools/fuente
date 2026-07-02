@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"io"
 	"log"
 	"net/http"
@@ -9,10 +10,25 @@ import (
 	"github.com/amalgamated-tools/fuente/internal/api"
 )
 
+// bufferedLogFile wraps a log file in a buffered writer so that the many
+// per-record log lines emitted during ingest don't each trigger a
+// synchronous write syscall. Flush on Close so buffered output isn't lost.
+type bufferedLogFile struct {
+	*bufio.Writer
+	file *os.File
+}
+
+func (b *bufferedLogFile) Close() error {
+	if err := b.Flush(); err != nil {
+		return err
+	}
+	return b.file.Close()
+}
+
 // setupLogging tees log output to both stdout and a log file. The file path can
 // be overridden with FUENTE_LOG_FILE; it defaults to "fuente.log" in the
 // working directory. Returns the file so the caller can close it on shutdown.
-func setupLogging() (*os.File, error) {
+func setupLogging() (io.Closer, error) {
 	path := os.Getenv("FUENTE_LOG_FILE")
 	if path == "" {
 		path = "fuente.log"
@@ -23,9 +39,10 @@ func setupLogging() (*os.File, error) {
 		return nil, err
 	}
 
-	log.SetOutput(io.MultiWriter(os.Stdout, file))
+	buffered := &bufferedLogFile{Writer: bufio.NewWriter(file), file: file}
+	log.SetOutput(io.MultiWriter(os.Stdout, buffered))
 	log.Printf("📝 Logging to stdout and %s\n", path)
-	return file, nil
+	return buffered, nil
 }
 
 func main() {
