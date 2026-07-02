@@ -115,7 +115,11 @@ func TestProcessHealthZip_InvalidZip(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = form.RemoveAll() })
 
-	if err := ProcessHealthZip(form.File["file"][0]); err == nil {
+	files := form.File["file"]
+	if len(files) == 0 {
+		t.Fatal("expected multipart form to contain a 'file' field")
+	}
+	if err := ProcessHealthZip(files[0]); err == nil {
 		t.Fatal("expected an error for an invalid zip archive, got nil")
 	}
 }

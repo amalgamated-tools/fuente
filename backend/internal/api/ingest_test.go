@@ -2,9 +2,11 @@ package api
 
 import (
 	"bytes"
-	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/amalgamated-tools/fuente/internal/pb"
@@ -69,6 +71,10 @@ func TestStreamHealthData_ValidPayload(t *testing.T) {
 		t.Fatalf("failed to marshal payload: %v", err)
 	}
 
+	var logBuf bytes.Buffer
+	log.SetOutput(&logBuf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
 	h := NewHealthHandler()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tracks/stream", bytes.NewReader(body))
 	rr := httptest.NewRecorder()
@@ -80,6 +86,14 @@ func TestStreamHealthData_ValidPayload(t *testing.T) {
 	}
 	if got := rr.Body.String(); got != "Payload ingested successfully" {
 		t.Fatalf("unexpected response body: %q", got)
+	}
+
+	logOutput := logBuf.String()
+	if !strings.Contains(logOutput, "2 unique") {
+		t.Fatalf("expected log to contain '2 unique', got: %s", logOutput)
+	}
+	if !strings.Contains(logOutput, "1 duplicates skipped") {
+		t.Fatalf("expected log to contain '1 duplicates skipped', got: %s", logOutput)
 	}
 }
 
@@ -94,13 +108,4 @@ func TestStreamHealthData_EmptyPayload(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected status %d, got %d", http.StatusOK, rr.Code)
 	}
-}
-
-func drainBody(t *testing.T, rr *httptest.ResponseRecorder) string {
-	t.Helper()
-	b, err := io.ReadAll(rr.Body)
-	if err != nil {
-		t.Fatalf("failed to read response body: %v", err)
-	}
-	return string(b)
 }

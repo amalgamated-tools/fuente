@@ -3,12 +3,22 @@ package api
 import (
 	"archive/zip"
 	"bytes"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
 	"testing"
 )
+
+func drainBody(t *testing.T, rr *httptest.ResponseRecorder) string {
+	t.Helper()
+	b, err := io.ReadAll(rr.Body)
+	if err != nil {
+		t.Fatalf("failed to read response body: %v", err)
+	}
+	return string(b)
+}
 
 const sampleExportXML = `<?xml version="1.0" encoding="UTF-8"?>
 <HealthData>
