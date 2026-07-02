@@ -32,7 +32,11 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
-	defer r.Body.Close()
+	defer func() {
+		if err := r.Body.Close(); err != nil {
+			log.Printf("❌ Failed to close request body: %v\n", err)
+		}
+	}()
 
 	// 3. Unmarshal the binary bytes into your generated Protobuf struct
 	var payload pb.HealthExportPayload
@@ -76,5 +80,7 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 
 	// 5. Respond with a 200 OK status
 	w.WriteHeader(http.StatusOK)
-	w.Write([]byte("Payload ingested successfully"))
+	if _, err := w.Write([]byte("Payload ingested successfully")); err != nil {
+		log.Printf("❌ Failed to write response: %v\n", err)
+	}
 }
