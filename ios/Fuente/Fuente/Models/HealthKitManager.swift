@@ -147,9 +147,15 @@ class HealthKitManager: ObservableObject {
             let binaryData = try payload.serializedData()
             self.statusMessage = "Streaming bytes to Home Lab..."
             
-            // 3. Set up the networking request (REPLACE with your Mac's Local IP!)
-            let macIP = "192.168.1.251" // <-- Swap this with your actual ipconfig output!
-            guard let url = URL(string: "http://\(macIP):8080/api/v1/health/export") else {
+            // 3. Set up the networking request.
+            // The Simulator shares the Mac's network, so localhost reaches the
+            // host directly. A physical device must use the Mac's LAN IP.
+            #if targetEnvironment(simulator)
+            let host = "127.0.0.1"
+            #else
+            let host = "192.168.1.251" // <-- Swap this with your actual ipconfig output!
+            #endif
+            guard let url = URL(string: "http://\(host):8080/api/v1/tracks/stream") else {
                 self.statusMessage = "❌ Invalid endpoint URL configuration"
                 self.isExporting = false
                 return nil
