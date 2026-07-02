@@ -304,6 +304,12 @@ class HealthKitManager: ObservableObject {
                 // state records (Sleep), and workouts.
                 if let quantitySample = sample as? HKQuantitySample {
                     let unit = preferredUnit(for: quantitySample.quantityType)
+                    // Guard against a unit/quantity mismatch, which would make
+                    // doubleValue(for:) throw an uncatchable ObjC exception.
+                    guard quantitySample.quantity.is(compatibleWith: unit) else {
+                        print("⚠️ Skipping \(quantitySample.quantityType.identifier): value not compatible with unit \(unit.unitString)")
+                        return nil
+                    }
                     record.unit = unit.unitString
                     record.value = quantitySample.quantity.doubleValue(for: unit)
                     record.count = Int64(quantitySample.count)
@@ -330,12 +336,105 @@ class HealthKitManager: ObservableObject {
     // Safely assign corresponding scientific units to prevent runtime app panics
     private func preferredUnit(for type: HKQuantityType) -> HKUnit {
         switch type.identifier {
-        case HKQuantityTypeIdentifier.heartRate.rawValue:
+        // Frequencies: beats/breaths per minute.
+        case HKQuantityTypeIdentifier.heartRate.rawValue,
+             HKQuantityTypeIdentifier.restingHeartRate.rawValue,
+             HKQuantityTypeIdentifier.walkingHeartRateAverage.rawValue,
+             HKQuantityTypeIdentifier.respiratoryRate.rawValue:
             return HKUnit.count().unitDivided(by: .minute())
-        case HKQuantityTypeIdentifier.stepCount.rawValue:
-            return HKUnit.count()
-        case HKQuantityTypeIdentifier.bodyMass.rawValue:
+
+        // Heart-rate variability is a duration (milliseconds).
+        case HKQuantityTypeIdentifier.heartRateVariabilitySDNN.rawValue:
+            return HKUnit.secondUnit(with: .milli)
+
+        // Blood pressure.
+        case HKQuantityTypeIdentifier.bloodPressureSystolic.rawValue,
+             HKQuantityTypeIdentifier.bloodPressureDiastolic.rawValue:
+            return HKUnit.millimeterOfMercury()
+
+        // Temperatures.
+        case HKQuantityTypeIdentifier.bodyTemperature.rawValue,
+             HKQuantityTypeIdentifier.basalBodyTemperature.rawValue,
+             HKQuantityTypeIdentifier.waterTemperature.rawValue:
+            return HKUnit.degreeCelsius()
+
+        // Percentages (stored as a 0.0–1.0 fraction).
+        case HKQuantityTypeIdentifier.oxygenSaturation.rawValue,
+             HKQuantityTypeIdentifier.bodyFatPercentage.rawValue,
+             HKQuantityTypeIdentifier.walkingAsymmetryPercentage.rawValue,
+             HKQuantityTypeIdentifier.appleWalkingSteadiness.rawValue:
+            return HKUnit.percent()
+
+        // Blood glucose (mg/dL).
+        case HKQuantityTypeIdentifier.bloodGlucose.rawValue:
+            return HKUnit.gramUnit(with: .milli).unitDivided(by: HKUnit.literUnit(with: .deci))
+
+        // Masses (kg).
+        case HKQuantityTypeIdentifier.bodyMass.rawValue,
+             HKQuantityTypeIdentifier.leanBodyMass.rawValue:
             return HKUnit.gramUnit(with: .kilo)
+
+        // Lengths / distances (meters).
+        case HKQuantityTypeIdentifier.height.rawValue,
+             HKQuantityTypeIdentifier.distanceWalkingRunning.rawValue,
+             HKQuantityTypeIdentifier.distanceCycling.rawValue,
+             HKQuantityTypeIdentifier.distanceWheelchair.rawValue,
+             HKQuantityTypeIdentifier.sixMinuteWalkTestDistance.rawValue,
+             HKQuantityTypeIdentifier.walkingStepLength.rawValue,
+             HKQuantityTypeIdentifier.underwaterDepth.rawValue:
+            return HKUnit.meter()
+
+        // Energy (kcal).
+        case HKQuantityTypeIdentifier.basalEnergyBurned.rawValue,
+             HKQuantityTypeIdentifier.activeEnergyBurned.rawValue,
+             HKQuantityTypeIdentifier.dietaryEnergyConsumed.rawValue:
+            return HKUnit.kilocalorie()
+
+        // Durations reported in minutes.
+        case HKQuantityTypeIdentifier.appleExerciseTime.rawValue,
+             HKQuantityTypeIdentifier.appleMoveTime.rawValue,
+             HKQuantityTypeIdentifier.appleStandTime.rawValue:
+            return HKUnit.minute()
+
+        // Speeds (m/s).
+        case HKQuantityTypeIdentifier.walkingSpeed.rawValue,
+             HKQuantityTypeIdentifier.stairAscentSpeed.rawValue,
+             HKQuantityTypeIdentifier.stairDescentSpeed.rawValue:
+            return HKUnit.meter().unitDivided(by: .second())
+
+        // Dietary water is a volume (liters).
+        case HKQuantityTypeIdentifier.dietaryWater.rawValue:
+            return HKUnit.liter()
+
+        // Dietary nutrients are masses (grams).
+        case HKQuantityTypeIdentifier.dietaryCarbohydrates.rawValue,
+             HKQuantityTypeIdentifier.dietaryFatTotal.rawValue,
+             HKQuantityTypeIdentifier.dietaryProtein.rawValue,
+             HKQuantityTypeIdentifier.dietaryFatSaturated.rawValue,
+             HKQuantityTypeIdentifier.dietaryFatPolyunsaturated.rawValue,
+             HKQuantityTypeIdentifier.dietaryFatMonounsaturated.rawValue,
+             HKQuantityTypeIdentifier.dietaryCholesterol.rawValue,
+             HKQuantityTypeIdentifier.dietarySodium.rawValue,
+             HKQuantityTypeIdentifier.dietaryPotassium.rawValue,
+             HKQuantityTypeIdentifier.dietaryFiber.rawValue,
+             HKQuantityTypeIdentifier.dietarySugar.rawValue,
+             HKQuantityTypeIdentifier.dietaryVitaminC.rawValue,
+             HKQuantityTypeIdentifier.dietaryCalcium.rawValue,
+             HKQuantityTypeIdentifier.dietaryIron.rawValue:
+            return HKUnit.gram()
+
+        // Audio exposure (dB SPL, A-weighted).
+        case HKQuantityTypeIdentifier.environmentalAudioExposure.rawValue,
+             HKQuantityTypeIdentifier.headphoneAudioExposure.rawValue:
+            return HKUnit.decibelAWeightedSoundPressureLevel()
+
+        // Dimensionless counts.
+        case HKQuantityTypeIdentifier.stepCount.rawValue,
+             HKQuantityTypeIdentifier.flightsClimbed.rawValue,
+             HKQuantityTypeIdentifier.nikeFuel.rawValue,
+             HKQuantityTypeIdentifier.bodyMassIndex.rawValue:
+            return HKUnit.count()
+
         default:
             return HKUnit.count()
         }
@@ -372,17 +471,26 @@ class HealthKitManager: ObservableObject {
         var info = Health_Workout()
         info.activityType = UInt64(workout.workoutActivityType.rawValue)
         info.duration = workout.duration
-        if let energy = workout.totalEnergyBurned {
-            info.totalEnergyBurned = energy.doubleValue(for: .kilocalorie())
+        if let energy = workoutSum(workout, .activeEnergyBurned, unit: .kilocalorie()) {
+            info.totalEnergyBurned = energy
         }
-        if let distance = workout.totalDistance {
-            info.totalDistance = distance.doubleValue(for: .meter())
+        // Distance no longer has a single accessor; sum whichever distance type
+        // this workout recorded (running, cycling, swimming, etc.).
+        let distanceTypes: [HKQuantityTypeIdentifier] = [
+            .distanceWalkingRunning, .distanceCycling, .distanceSwimming,
+            .distanceWheelchair, .distanceDownhillSnowSports
+        ]
+        for identifier in distanceTypes {
+            if let distance = workoutSum(workout, identifier, unit: .meter()) {
+                info.totalDistance = distance
+                break
+            }
         }
-        if let flights = workout.totalFlightsClimbed {
-            info.totalFlightsClimbed = flights.doubleValue(for: .count())
+        if let flights = workoutSum(workout, .flightsClimbed, unit: .count()) {
+            info.totalFlightsClimbed = flights
         }
-        if let strokes = workout.totalSwimmingStrokeCount {
-            info.totalSwimmingStrokeCount = strokes.doubleValue(for: .count())
+        if let strokes = workoutSum(workout, .swimmingStrokeCount, unit: .count()) {
+            info.totalSwimmingStrokeCount = strokes
         }
         if let events = workout.workoutEvents {
             info.events = events.map { event in
@@ -394,5 +502,15 @@ class HealthKitManager: ObservableObject {
             }
         }
         return info
+    }
+
+    // Reads a summed workout statistic via the iOS 18+ statistics(for:) API,
+    // replacing the deprecated HKWorkout total* accessors.
+    private func workoutSum(_ workout: HKWorkout, _ identifier: HKQuantityTypeIdentifier, unit: HKUnit) -> Double? {
+        guard let type = HKQuantityType.quantityType(forIdentifier: identifier),
+              let sum = workout.statistics(for: type)?.sumQuantity() else {
+            return nil
+        }
+        return sum.doubleValue(for: unit)
     }
 }
