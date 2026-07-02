@@ -1,0 +1,58 @@
+name: iOS CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - "proto/**"
+      - ".github/workflows/ios-ci.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - "proto/**"
+      - ".github/workflows/ios-ci.yml"
+
+jobs:
+  build-test:
+    name: Build & Test
+    runs-on: macos-15
+    env:
+      PROJECT: ios/Fuente/Fuente.xcodeproj
+      SCHEME: Fuente
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Resolve a simulator destination
+        id: sim
+        run: |
+          # Pick the newest available iPhone simulator on the runner.
+          device=$(xcrun simctl list devices available \
+            | grep -Eo 'iPhone [0-9]+[^(]*' | head -1 | sed 's/ *$//')
+          if [ -z "$device" ]; then
+            echo "No iPhone simulator available" >&2
+            exit 1
+          fi
+          echo "device=$device" >> "$GITHUB_OUTPUT"
+          echo "Using simulator: $device"
+
+      - name: Build & Test
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.device }}" \
+            -resultBundlePath TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults.xcresult
+          if-no-files-found: ignore

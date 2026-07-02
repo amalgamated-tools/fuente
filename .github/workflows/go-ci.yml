@@ -1,0 +1,48 @@
+name: Go CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "proto/**"
+      - ".github/workflows/go-ci.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "proto/**"
+      - ".github/workflows/go-ci.yml"
+
+jobs:
+  build-test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Verify formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "The following files are not gofmt-formatted:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Build
+        run: go build ./cmd/server
+
+      - name: Test
+        run: go test -race ./...
