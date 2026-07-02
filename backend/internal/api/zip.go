@@ -58,8 +58,8 @@ func (h *HealthHandler) HandleZipImport(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// 6. Return a successful chunked/accepted status
-	w.WriteHeader(http.StatusOK)
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
 	if _, err := w.Write([]byte(`{"status":"success","message":"Historical health data imported successfully"}`)); err != nil {
 		log.Printf("❌ Failed to write response: %v\n", err)
 	}
