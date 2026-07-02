@@ -283,17 +283,39 @@ class HealthKitManager: ObservableObject {
                 var record = Health_HealthRecord()
                 record.type = sampleType.identifier
                 record.uuid = sample.uuid.uuidString
+                // Preserve the full sample interval; keep `timestamp` as the end
+                // date for backwards compatibility.
                 record.timestamp = Google_Protobuf_Timestamp(date: sample.endDate)
-                
-                // Differentiate between numeric records (Quantity) and categorical state records (Sleep)
+                record.startDate = Google_Protobuf_Timestamp(date: sample.startDate)
+                record.endDate = Google_Protobuf_Timestamp(date: sample.endDate)
+
+                // Provenance and metadata shared by every sample type.
+                record.sourceRevision = sourceRevision(from: sample.sourceRevision)
+                if let device = sample.device {
+                    record.device = deviceInfo(from: device)
+                }
+                if let metadata = sample.metadata {
+                    record.metadata = metadata.reduce(into: [String: String]()) { dict, entry in
+                        dict[entry.key] = String(describing: entry.value)
+                    }
+                }
+
+                // Differentiate between numeric records (Quantity), categorical
+                // state records (Sleep), and workouts.
                 if let quantitySample = sample as? HKQuantitySample {
                     let unit = preferredUnit(for: quantitySample.quantityType)
                     record.unit = unit.unitString
                     record.value = quantitySample.quantity.doubleValue(for: unit)
+                    record.count = Int64(quantitySample.count)
                     return record
                 } else if let categorySample = sample as? HKCategorySample {
                     record.unit = "state"
                     record.value = Double(categorySample.value)
+                    return record
+                } else if let workoutSample = sample as? HKWorkout {
+                    record.unit = "s"
+                    record.value = workoutSample.duration
+                    record.workout = workoutInfo(from: workoutSample)
                     return record
                 }
                 
@@ -317,5 +339,60 @@ class HealthKitManager: ObservableObject {
         default:
             return HKUnit.count()
         }
+    }
+
+    // Maps HKSourceRevision provenance onto the Protobuf message.
+    private func sourceRevision(from revision: HKSourceRevision) -> Health_SourceRevision {
+        var source = Health_SourceRevision()
+        source.name = revision.source.name
+        source.bundleIdentifier = revision.source.bundleIdentifier
+        source.version = revision.version ?? ""
+        if let os = revision.operatingSystemVersion as OperatingSystemVersion? {
+            source.operatingSystemVersion = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
+        }
+        return source
+    }
+
+    // Maps HKDevice hardware details onto the Protobuf message.
+    private func deviceInfo(from device: HKDevice) -> Health_Device {
+        var info = Health_Device()
+        info.name = device.name ?? ""
+        info.manufacturer = device.manufacturer ?? ""
+        info.model = device.model ?? ""
+        info.hardwareVersion = device.hardwareVersion ?? ""
+        info.firmwareVersion = device.firmwareVersion ?? ""
+        info.softwareVersion = device.softwareVersion ?? ""
+        info.localIdentifier = device.localIdentifier ?? ""
+        info.udiDeviceIdentifier = device.udiDeviceIdentifier ?? ""
+        return info
+    }
+
+    // Maps an HKWorkout and its aggregate statistics onto the Protobuf message.
+    private func workoutInfo(from workout: HKWorkout) -> Health_Workout {
+        var info = Health_Workout()
+        info.activityType = UInt64(workout.workoutActivityType.rawValue)
+        info.duration = workout.duration
+        if let energy = workout.totalEnergyBurned {
+            info.totalEnergyBurned = energy.doubleValue(for: .kilocalorie())
+        }
+        if let distance = workout.totalDistance {
+            info.totalDistance = distance.doubleValue(for: .meter())
+        }
+        if let flights = workout.totalFlightsClimbed {
+            info.totalFlightsClimbed = flights.doubleValue(for: .count())
+        }
+        if let strokes = workout.totalSwimmingStrokeCount {
+            info.totalSwimmingStrokeCount = strokes.doubleValue(for: .count())
+        }
+        if let events = workout.workoutEvents {
+            info.events = events.map { event in
+                var e = Health_WorkoutEvent()
+                e.type = Int64(event.type.rawValue)
+                e.startDate = Google_Protobuf_Timestamp(date: event.dateInterval.start)
+                e.endDate = Google_Protobuf_Timestamp(date: event.dateInterval.end)
+                return e
+            }
+        }
+        return info
     }
 }

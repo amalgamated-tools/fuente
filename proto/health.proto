@@ -11,9 +11,75 @@ message HealthRecord {
   string type = 1;
   double value = 2;
   string unit = 3;
+  // Kept as the sample's end date for backwards compatibility; prefer
+  // start_date / end_date below, which preserve the full sample interval.
   google.protobuf.Timestamp timestamp = 4;
   // Stable HealthKit sample UUID, used as the dedupe key on ingest.
   string uuid = 5;
+
+  // Full sample interval. For instantaneous readings start == end; for
+  // interval samples (sleep, energy burned, workouts) this preserves duration
+  // that a single timestamp would otherwise drop.
+  google.protobuf.Timestamp start_date = 6;
+  google.protobuf.Timestamp end_date = 7;
+
+  // Provenance: which app/source and (optionally) hardware device produced the
+  // sample.
+  SourceRevision source_revision = 8;
+  Device device = 9;
+
+  // Arbitrary HealthKit metadata (e.g. HKWasUserEntered,
+  // HKMetadataKeyHeartRateMotionContext, HKMetadataKeyTimeZone). Values are
+  // stringified since HealthKit metadata is heterogeneous.
+  map<string, string> metadata = 10;
+
+  // Number of raw readings an aggregated HKQuantitySample represents.
+  int64 count = 11;
+
+  // Populated only for workout samples (HKWorkout).
+  Workout workout = 12;
+}
+
+// Mirrors HKSourceRevision: the originating app/source and its versions.
+message SourceRevision {
+  string name = 1;
+  string bundle_identifier = 2;
+  string version = 3;
+  string operating_system_version = 4;
+}
+
+// Mirrors HKDevice: the hardware that generated the sample.
+message Device {
+  string name = 1;
+  string manufacturer = 2;
+  string model = 3;
+  string hardware_version = 4;
+  string firmware_version = 5;
+  string software_version = 6;
+  string local_identifier = 7;
+  string udi_device_identifier = 8;
+}
+
+// Mirrors HKWorkout plus its aggregate statistics.
+message Workout {
+  // HKWorkoutActivityType raw value.
+  uint64 activity_type = 1;
+  // Total workout duration in seconds.
+  double duration = 2;
+  // Aggregate quantities, in HealthKit's canonical units.
+  double total_energy_burned = 3;         // kcal
+  double total_distance = 4;              // meters
+  double total_flights_climbed = 5;       // count
+  double total_swimming_stroke_count = 6; // count
+  repeated WorkoutEvent events = 7;
+}
+
+// Mirrors HKWorkoutEvent (pauses, laps, segments, etc.).
+message WorkoutEvent {
+  // HKWorkoutEventType raw value.
+  int64 type = 1;
+  google.protobuf.Timestamp start_date = 2;
+  google.protobuf.Timestamp end_date = 3;
 }
 
 message HealthExportPayload {

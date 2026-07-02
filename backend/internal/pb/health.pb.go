@@ -23,13 +23,32 @@ const (
 )
 
 type HealthRecord struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	Type      string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
-	Value     float64                `protobuf:"fixed64,2,opt,name=value,proto3" json:"value,omitempty"`
-	Unit      string                 `protobuf:"bytes,3,opt,name=unit,proto3" json:"unit,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Type  string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	Value float64                `protobuf:"fixed64,2,opt,name=value,proto3" json:"value,omitempty"`
+	Unit  string                 `protobuf:"bytes,3,opt,name=unit,proto3" json:"unit,omitempty"`
+	// Kept as the sample's end date for backwards compatibility; prefer
+	// start_date / end_date below, which preserve the full sample interval.
 	Timestamp *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
 	// Stable HealthKit sample UUID, used as the dedupe key on ingest.
-	Uuid          string `protobuf:"bytes,5,opt,name=uuid,proto3" json:"uuid,omitempty"`
+	Uuid string `protobuf:"bytes,5,opt,name=uuid,proto3" json:"uuid,omitempty"`
+	// Full sample interval. For instantaneous readings start == end; for
+	// interval samples (sleep, energy burned, workouts) this preserves duration
+	// that a single timestamp would otherwise drop.
+	StartDate *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=start_date,json=startDate,proto3" json:"start_date,omitempty"`
+	EndDate   *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=end_date,json=endDate,proto3" json:"end_date,omitempty"`
+	// Provenance: which app/source and (optionally) hardware device produced the
+	// sample.
+	SourceRevision *SourceRevision `protobuf:"bytes,8,opt,name=source_revision,json=sourceRevision,proto3" json:"source_revision,omitempty"`
+	Device         *Device         `protobuf:"bytes,9,opt,name=device,proto3" json:"device,omitempty"`
+	// Arbitrary HealthKit metadata (e.g. HKWasUserEntered,
+	// HKMetadataKeyHeartRateMotionContext, HKMetadataKeyTimeZone). Values are
+	// stringified since HealthKit metadata is heterogeneous.
+	Metadata map[string]string `protobuf:"bytes,10,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Number of raw readings an aggregated HKQuantitySample represents.
+	Count int64 `protobuf:"varint,11,opt,name=count,proto3" json:"count,omitempty"`
+	// Populated only for workout samples (HKWorkout).
+	Workout       *Workout `protobuf:"bytes,12,opt,name=workout,proto3" json:"workout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -99,6 +118,383 @@ func (x *HealthRecord) GetUuid() string {
 	return ""
 }
 
+func (x *HealthRecord) GetStartDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartDate
+	}
+	return nil
+}
+
+func (x *HealthRecord) GetEndDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EndDate
+	}
+	return nil
+}
+
+func (x *HealthRecord) GetSourceRevision() *SourceRevision {
+	if x != nil {
+		return x.SourceRevision
+	}
+	return nil
+}
+
+func (x *HealthRecord) GetDevice() *Device {
+	if x != nil {
+		return x.Device
+	}
+	return nil
+}
+
+func (x *HealthRecord) GetMetadata() map[string]string {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+func (x *HealthRecord) GetCount() int64 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *HealthRecord) GetWorkout() *Workout {
+	if x != nil {
+		return x.Workout
+	}
+	return nil
+}
+
+// Mirrors HKSourceRevision: the originating app/source and its versions.
+type SourceRevision struct {
+	state                  protoimpl.MessageState `protogen:"open.v1"`
+	Name                   string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	BundleIdentifier       string                 `protobuf:"bytes,2,opt,name=bundle_identifier,json=bundleIdentifier,proto3" json:"bundle_identifier,omitempty"`
+	Version                string                 `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
+	OperatingSystemVersion string                 `protobuf:"bytes,4,opt,name=operating_system_version,json=operatingSystemVersion,proto3" json:"operating_system_version,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *SourceRevision) Reset() {
+	*x = SourceRevision{}
+	mi := &file_health_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SourceRevision) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SourceRevision) ProtoMessage() {}
+
+func (x *SourceRevision) ProtoReflect() protoreflect.Message {
+	mi := &file_health_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SourceRevision.ProtoReflect.Descriptor instead.
+func (*SourceRevision) Descriptor() ([]byte, []int) {
+	return file_health_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *SourceRevision) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SourceRevision) GetBundleIdentifier() string {
+	if x != nil {
+		return x.BundleIdentifier
+	}
+	return ""
+}
+
+func (x *SourceRevision) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *SourceRevision) GetOperatingSystemVersion() string {
+	if x != nil {
+		return x.OperatingSystemVersion
+	}
+	return ""
+}
+
+// Mirrors HKDevice: the hardware that generated the sample.
+type Device struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Name                string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Manufacturer        string                 `protobuf:"bytes,2,opt,name=manufacturer,proto3" json:"manufacturer,omitempty"`
+	Model               string                 `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
+	HardwareVersion     string                 `protobuf:"bytes,4,opt,name=hardware_version,json=hardwareVersion,proto3" json:"hardware_version,omitempty"`
+	FirmwareVersion     string                 `protobuf:"bytes,5,opt,name=firmware_version,json=firmwareVersion,proto3" json:"firmware_version,omitempty"`
+	SoftwareVersion     string                 `protobuf:"bytes,6,opt,name=software_version,json=softwareVersion,proto3" json:"software_version,omitempty"`
+	LocalIdentifier     string                 `protobuf:"bytes,7,opt,name=local_identifier,json=localIdentifier,proto3" json:"local_identifier,omitempty"`
+	UdiDeviceIdentifier string                 `protobuf:"bytes,8,opt,name=udi_device_identifier,json=udiDeviceIdentifier,proto3" json:"udi_device_identifier,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *Device) Reset() {
+	*x = Device{}
+	mi := &file_health_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Device) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Device) ProtoMessage() {}
+
+func (x *Device) ProtoReflect() protoreflect.Message {
+	mi := &file_health_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Device.ProtoReflect.Descriptor instead.
+func (*Device) Descriptor() ([]byte, []int) {
+	return file_health_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *Device) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Device) GetManufacturer() string {
+	if x != nil {
+		return x.Manufacturer
+	}
+	return ""
+}
+
+func (x *Device) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *Device) GetHardwareVersion() string {
+	if x != nil {
+		return x.HardwareVersion
+	}
+	return ""
+}
+
+func (x *Device) GetFirmwareVersion() string {
+	if x != nil {
+		return x.FirmwareVersion
+	}
+	return ""
+}
+
+func (x *Device) GetSoftwareVersion() string {
+	if x != nil {
+		return x.SoftwareVersion
+	}
+	return ""
+}
+
+func (x *Device) GetLocalIdentifier() string {
+	if x != nil {
+		return x.LocalIdentifier
+	}
+	return ""
+}
+
+func (x *Device) GetUdiDeviceIdentifier() string {
+	if x != nil {
+		return x.UdiDeviceIdentifier
+	}
+	return ""
+}
+
+// Mirrors HKWorkout plus its aggregate statistics.
+type Workout struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// HKWorkoutActivityType raw value.
+	ActivityType uint64 `protobuf:"varint,1,opt,name=activity_type,json=activityType,proto3" json:"activity_type,omitempty"`
+	// Total workout duration in seconds.
+	Duration float64 `protobuf:"fixed64,2,opt,name=duration,proto3" json:"duration,omitempty"`
+	// Aggregate quantities, in HealthKit's canonical units.
+	TotalEnergyBurned        float64         `protobuf:"fixed64,3,opt,name=total_energy_burned,json=totalEnergyBurned,proto3" json:"total_energy_burned,omitempty"`                        // kcal
+	TotalDistance            float64         `protobuf:"fixed64,4,opt,name=total_distance,json=totalDistance,proto3" json:"total_distance,omitempty"`                                      // meters
+	TotalFlightsClimbed      float64         `protobuf:"fixed64,5,opt,name=total_flights_climbed,json=totalFlightsClimbed,proto3" json:"total_flights_climbed,omitempty"`                  // count
+	TotalSwimmingStrokeCount float64         `protobuf:"fixed64,6,opt,name=total_swimming_stroke_count,json=totalSwimmingStrokeCount,proto3" json:"total_swimming_stroke_count,omitempty"` // count
+	Events                   []*WorkoutEvent `protobuf:"bytes,7,rep,name=events,proto3" json:"events,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
+}
+
+func (x *Workout) Reset() {
+	*x = Workout{}
+	mi := &file_health_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Workout) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Workout) ProtoMessage() {}
+
+func (x *Workout) ProtoReflect() protoreflect.Message {
+	mi := &file_health_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Workout.ProtoReflect.Descriptor instead.
+func (*Workout) Descriptor() ([]byte, []int) {
+	return file_health_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Workout) GetActivityType() uint64 {
+	if x != nil {
+		return x.ActivityType
+	}
+	return 0
+}
+
+func (x *Workout) GetDuration() float64 {
+	if x != nil {
+		return x.Duration
+	}
+	return 0
+}
+
+func (x *Workout) GetTotalEnergyBurned() float64 {
+	if x != nil {
+		return x.TotalEnergyBurned
+	}
+	return 0
+}
+
+func (x *Workout) GetTotalDistance() float64 {
+	if x != nil {
+		return x.TotalDistance
+	}
+	return 0
+}
+
+func (x *Workout) GetTotalFlightsClimbed() float64 {
+	if x != nil {
+		return x.TotalFlightsClimbed
+	}
+	return 0
+}
+
+func (x *Workout) GetTotalSwimmingStrokeCount() float64 {
+	if x != nil {
+		return x.TotalSwimmingStrokeCount
+	}
+	return 0
+}
+
+func (x *Workout) GetEvents() []*WorkoutEvent {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
+// Mirrors HKWorkoutEvent (pauses, laps, segments, etc.).
+type WorkoutEvent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// HKWorkoutEventType raw value.
+	Type          int64                  `protobuf:"varint,1,opt,name=type,proto3" json:"type,omitempty"`
+	StartDate     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=start_date,json=startDate,proto3" json:"start_date,omitempty"`
+	EndDate       *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=end_date,json=endDate,proto3" json:"end_date,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkoutEvent) Reset() {
+	*x = WorkoutEvent{}
+	mi := &file_health_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkoutEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkoutEvent) ProtoMessage() {}
+
+func (x *WorkoutEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_health_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkoutEvent.ProtoReflect.Descriptor instead.
+func (*WorkoutEvent) Descriptor() ([]byte, []int) {
+	return file_health_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *WorkoutEvent) GetType() int64 {
+	if x != nil {
+		return x.Type
+	}
+	return 0
+}
+
+func (x *WorkoutEvent) GetStartDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartDate
+	}
+	return nil
+}
+
+func (x *WorkoutEvent) GetEndDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EndDate
+	}
+	return nil
+}
+
 type HealthExportPayload struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
@@ -109,7 +505,7 @@ type HealthExportPayload struct {
 
 func (x *HealthExportPayload) Reset() {
 	*x = HealthExportPayload{}
-	mi := &file_health_proto_msgTypes[1]
+	mi := &file_health_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -121,7 +517,7 @@ func (x *HealthExportPayload) String() string {
 func (*HealthExportPayload) ProtoMessage() {}
 
 func (x *HealthExportPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_health_proto_msgTypes[1]
+	mi := &file_health_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -134,7 +530,7 @@ func (x *HealthExportPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthExportPayload.ProtoReflect.Descriptor instead.
 func (*HealthExportPayload) Descriptor() ([]byte, []int) {
-	return file_health_proto_rawDescGZIP(), []int{1}
+	return file_health_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *HealthExportPayload) GetUserId() string {
@@ -155,13 +551,52 @@ var File_health_proto protoreflect.FileDescriptor
 
 const file_health_proto_rawDesc = "" +
 	"\n" +
-	"\fhealth.proto\x12\x06health\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9a\x01\n" +
+	"\fhealth.proto\x12\x06health\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb3\x04\n" +
 	"\fHealthRecord\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x01R\x05value\x12\x12\n" +
 	"\x04unit\x18\x03 \x01(\tR\x04unit\x128\n" +
 	"\ttimestamp\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\x12\x12\n" +
-	"\x04uuid\x18\x05 \x01(\tR\x04uuid\"^\n" +
+	"\x04uuid\x18\x05 \x01(\tR\x04uuid\x129\n" +
+	"\n" +
+	"start_date\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tstartDate\x125\n" +
+	"\bend_date\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\aendDate\x12?\n" +
+	"\x0fsource_revision\x18\b \x01(\v2\x16.health.SourceRevisionR\x0esourceRevision\x12&\n" +
+	"\x06device\x18\t \x01(\v2\x0e.health.DeviceR\x06device\x12>\n" +
+	"\bmetadata\x18\n" +
+	" \x03(\v2\".health.HealthRecord.MetadataEntryR\bmetadata\x12\x14\n" +
+	"\x05count\x18\v \x01(\x03R\x05count\x12)\n" +
+	"\aworkout\x18\f \x01(\v2\x0f.health.WorkoutR\aworkout\x1a;\n" +
+	"\rMetadataEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa5\x01\n" +
+	"\x0eSourceRevision\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12+\n" +
+	"\x11bundle_identifier\x18\x02 \x01(\tR\x10bundleIdentifier\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\tR\aversion\x128\n" +
+	"\x18operating_system_version\x18\x04 \x01(\tR\x16operatingSystemVersion\"\xb6\x02\n" +
+	"\x06Device\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\"\n" +
+	"\fmanufacturer\x18\x02 \x01(\tR\fmanufacturer\x12\x14\n" +
+	"\x05model\x18\x03 \x01(\tR\x05model\x12)\n" +
+	"\x10hardware_version\x18\x04 \x01(\tR\x0fhardwareVersion\x12)\n" +
+	"\x10firmware_version\x18\x05 \x01(\tR\x0ffirmwareVersion\x12)\n" +
+	"\x10software_version\x18\x06 \x01(\tR\x0fsoftwareVersion\x12)\n" +
+	"\x10local_identifier\x18\a \x01(\tR\x0flocalIdentifier\x122\n" +
+	"\x15udi_device_identifier\x18\b \x01(\tR\x13udiDeviceIdentifier\"\xc2\x02\n" +
+	"\aWorkout\x12#\n" +
+	"\ractivity_type\x18\x01 \x01(\x04R\factivityType\x12\x1a\n" +
+	"\bduration\x18\x02 \x01(\x01R\bduration\x12.\n" +
+	"\x13total_energy_burned\x18\x03 \x01(\x01R\x11totalEnergyBurned\x12%\n" +
+	"\x0etotal_distance\x18\x04 \x01(\x01R\rtotalDistance\x122\n" +
+	"\x15total_flights_climbed\x18\x05 \x01(\x01R\x13totalFlightsClimbed\x12=\n" +
+	"\x1btotal_swimming_stroke_count\x18\x06 \x01(\x01R\x18totalSwimmingStrokeCount\x12,\n" +
+	"\x06events\x18\a \x03(\v2\x14.health.WorkoutEventR\x06events\"\x94\x01\n" +
+	"\fWorkoutEvent\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\x03R\x04type\x129\n" +
+	"\n" +
+	"start_date\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tstartDate\x125\n" +
+	"\bend_date\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\aendDate\"^\n" +
 	"\x13HealthExportPayload\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12.\n" +
 	"\arecords\x18\x02 \x03(\v2\x14.health.HealthRecordR\arecordsB9Z7github.com/amalgamated-tools/fuente/backend/internal/pbb\x06proto3"
@@ -178,20 +613,34 @@ func file_health_proto_rawDescGZIP() []byte {
 	return file_health_proto_rawDescData
 }
 
-var file_health_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_health_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_health_proto_goTypes = []any{
 	(*HealthRecord)(nil),          // 0: health.HealthRecord
-	(*HealthExportPayload)(nil),   // 1: health.HealthExportPayload
-	(*timestamppb.Timestamp)(nil), // 2: google.protobuf.Timestamp
+	(*SourceRevision)(nil),        // 1: health.SourceRevision
+	(*Device)(nil),                // 2: health.Device
+	(*Workout)(nil),               // 3: health.Workout
+	(*WorkoutEvent)(nil),          // 4: health.WorkoutEvent
+	(*HealthExportPayload)(nil),   // 5: health.HealthExportPayload
+	nil,                           // 6: health.HealthRecord.MetadataEntry
+	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
 }
 var file_health_proto_depIdxs = []int32{
-	2, // 0: health.HealthRecord.timestamp:type_name -> google.protobuf.Timestamp
-	0, // 1: health.HealthExportPayload.records:type_name -> health.HealthRecord
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	7,  // 0: health.HealthRecord.timestamp:type_name -> google.protobuf.Timestamp
+	7,  // 1: health.HealthRecord.start_date:type_name -> google.protobuf.Timestamp
+	7,  // 2: health.HealthRecord.end_date:type_name -> google.protobuf.Timestamp
+	1,  // 3: health.HealthRecord.source_revision:type_name -> health.SourceRevision
+	2,  // 4: health.HealthRecord.device:type_name -> health.Device
+	6,  // 5: health.HealthRecord.metadata:type_name -> health.HealthRecord.MetadataEntry
+	3,  // 6: health.HealthRecord.workout:type_name -> health.Workout
+	4,  // 7: health.Workout.events:type_name -> health.WorkoutEvent
+	7,  // 8: health.WorkoutEvent.start_date:type_name -> google.protobuf.Timestamp
+	7,  // 9: health.WorkoutEvent.end_date:type_name -> google.protobuf.Timestamp
+	0,  // 10: health.HealthExportPayload.records:type_name -> health.HealthRecord
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_health_proto_init() }
@@ -205,7 +654,7 @@ func file_health_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_health_proto_rawDesc), len(file_health_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
