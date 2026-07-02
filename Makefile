@@ -29,14 +29,16 @@ hardfmt:
 test:
 	cd $(BACKEND_DIR) && go test -race ./...
 
-	cd $(BACKEND_DIR) && go run gotest.tools/gotestsum@v1.13.0 -- -v ./...
+## testsum: run the backend test suite with gotestsum for richer output
+testsum:
+	cd $(BACKEND_DIR) && go run gotest.tools/gotestsum@v1.13.0 -- -race -v ./...
 
 modernize:
 	cd $(BACKEND_DIR) && go run golang.org/x/tools/go/analysis/passes/modernize/cmd/modernize@v0.36.0 -fix ./...
 
 # Update Go dependencies (if needed)
 update-backend-deps:
-	cd $(BACKEND_DIR) && go get -t -u ./... && go mod tidy	
+	cd $(BACKEND_DIR) && go get -t -u ./... && go mod tidy
 
 ## tidy: sync go.mod/go.sum
 tidy:

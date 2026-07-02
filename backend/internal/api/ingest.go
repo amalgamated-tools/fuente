@@ -25,6 +25,12 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 
 	log.Println("📥 Incoming health data payload received from iPhone...")
 
+	defer func() {
+		if err := r.Body.Close(); err != nil {
+			log.Printf("❌ Failed to close request body: %v\n", err)
+		}
+	}()
+
 	// 2. Read the raw binary bytes from the request body
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -32,11 +38,6 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
-	defer func() {
-		if err := r.Body.Close(); err != nil {
-			log.Printf("❌ Failed to close request body: %v\n", err)
-		}
-	}()
 
 	// 3. Unmarshal the binary bytes into your generated Protobuf struct
 	var payload pb.HealthExportPayload
