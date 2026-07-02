@@ -56,8 +56,14 @@ jobs:
               '.devices[$rt][]? | select(.isAvailable==true and (.name|startswith("iPhone"))) | .udid' \
             | head -1)
           if [ -z "$udid" ] || [ "$udid" = "null" ]; then
+            # Pick the highest-numbered iPhone model so it is compatible with
+            # the newest iOS runtime (document order can yield old, incompatible
+            # models like iPhone 6s Plus).
             devtype=$(xcrun simctl list devicetypes -j \
-              | jq -r '[.devicetypes[] | select(.name|test("^iPhone"))] | last | .identifier')
+              | jq -r '[.devicetypes[]
+                        | select(.name|test("^iPhone [0-9]"))
+                        | {id:.identifier, n:(.name|capture("iPhone (?<num>[0-9]+)").num|tonumber)}]
+                       | sort_by(.n) | last | .id')
             echo "Creating simulator ($devtype on $runtime)"
             udid=$(xcrun simctl create "ci-iphone" "$devtype" "$runtime")
           fi
