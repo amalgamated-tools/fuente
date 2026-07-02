@@ -24,7 +24,11 @@ func ProcessHealthZip(fileHeader *multipart.FileHeader) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			log.Printf("❌ Failed to close file: %v\n", err)
+		}
+	}()
 
 	// 2. Read the zip archive directly from the stream using the file size
 	log.Printf("📦 Reading zip file: %s\n", fileHeader.Filename)
@@ -42,7 +46,11 @@ func ProcessHealthZip(fileHeader *multipart.FileHeader) error {
 			if err != nil {
 				return err
 			}
-			defer xmlFile.Close()
+			defer func() {
+				if err := xmlFile.Close(); err != nil {
+					log.Printf("❌ Failed to close xml file: %v\n", err)
+				}
+			}()
 			break
 		}
 	}
