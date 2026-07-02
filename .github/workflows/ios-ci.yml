@@ -16,28 +16,53 @@ on:
 jobs:
   build-test:
     name: Build & Test
-    runs-on: macos-15
+    # The app targets iOS 26.5, so it needs a runner image with an Xcode 26
+    # toolchain and matching iOS simulator runtime.
+    runs-on: macos-26
     env:
       PROJECT: ios/Fuente/Fuente.xcodeproj
       SCHEME: Fuente
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Select newest installed Xcode
+        run: |
+          latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$latest" ]; then
+            echo "No Xcode_*.app found; using current selection." >&2
+          else
+            echo "Selecting $latest"
+            sudo xcode-select -s "$latest/Contents/Developer"
+          fi
+          xcodebuild -version
 
-      - name: Resolve a simulator destination
+      - name: Resolve an iPhone simulator (by UDID)
         id: sim
         run: |
-          # Pick the newest available iPhone simulator on the runner.
-          device=$(xcrun simctl list devices available \
-            | grep -Eo 'iPhone [0-9]+[^(]*' | head -1 | sed 's/ *$//')
-          if [ -z "$device" ]; then
-            echo "No iPhone simulator available" >&2
+          set -euo pipefail
+          # Newest available iOS runtime the selected Xcode ships.
+          runtime=$(xcrun simctl list runtimes iOS available -j \
+            | jq -r '.runtimes | sort_by(.version) | last | .identifier')
+          if [ -z "$runtime" ] || [ "$runtime" = "null" ]; then
+            echo "No available iOS simulator runtime found." >&2
+            xcrun simctl list runtimes
             exit 1
           fi
-          echo "device=$device" >> "$GITHUB_OUTPUT"
-          echo "Using simulator: $device"
+          echo "iOS runtime: $runtime"
+
+          # Reuse an existing iPhone on that runtime, or create one.
+          udid=$(xcrun simctl list devices "$runtime" -j \
+            | jq -r --arg rt "$runtime" \
+              '.devices[$rt][]? | select(.isAvailable==true and (.name|startswith("iPhone"))) | .udid' \
+            | head -1)
+          if [ -z "$udid" ] || [ "$udid" = "null" ]; then
+            devtype=$(xcrun simctl list devicetypes -j \
+              | jq -r '[.devicetypes[] | select(.name|test("^iPhone"))] | last | .identifier')
+            echo "Creating simulator ($devtype on $runtime)"
+            udid=$(xcrun simctl create "ci-iphone" "$devtype" "$runtime")
+          fi
+          echo "Simulator UDID: $udid"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
       - name: Build & Test
         run: |
@@ -45,7 +70,7 @@ jobs:
           xcodebuild test \
             -project "$PROJECT" \
             -scheme "$SCHEME" \
-            -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.device }}" \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath TestResults.xcresult \
             CODE_SIGNING_ALLOWED=NO
 
