@@ -13,6 +13,12 @@ on:
       - "proto/**"
       - ".github/workflows/go-ci.yml"
 
+# Cancel superseded runs for the same ref, but never cancel runs on main so
+# every commit that lands keeps its own recorded status.
+concurrency:
+  group: go-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   build-test:
     name: Build & Test
