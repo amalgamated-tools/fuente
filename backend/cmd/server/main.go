@@ -19,10 +19,12 @@ type bufferedLogFile struct {
 }
 
 func (b *bufferedLogFile) Close() error {
-	if err := b.Flush(); err != nil {
-		return err
+	flushErr := b.Flush()
+	closeErr := b.file.Close()
+	if flushErr != nil {
+		return flushErr
 	}
-	return b.file.Close()
+	return closeErr
 }
 
 // setupLogging tees log output to both stdout and a log file. The file path can
