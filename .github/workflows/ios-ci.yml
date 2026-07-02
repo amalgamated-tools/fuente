@@ -13,10 +13,11 @@ on:
       - "proto/**"
       - ".github/workflows/ios-ci.yml"
 
-# Cancel superseded runs for the same ref instead of building both.
+# Cancel superseded runs for the same ref, but never cancel runs on main so
+# every commit that lands keeps its own recorded status.
 concurrency:
   group: ios-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build-test:
@@ -32,6 +33,7 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Select newest installed Xcode
+        id: xcode
         run: |
           latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
           if [ -z "$latest" ]; then
@@ -41,6 +43,11 @@ jobs:
             sudo xcode-select -s "$latest/Contents/Developer"
           fi
           xcodebuild -version
+          # Expose a compact version string (e.g. "Xcode-26.1-17A400") so the
+          # build cache is isolated per toolchain and can't restore stale
+          # object files after a runner-image Xcode upgrade.
+          ver=$(xcodebuild -version | awk 'NR==1{v=$2} NR==2{print "Xcode-"v"-"$NF}')
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
 
       # Cache resolved SwiftPM packages and build products so swift-protobuf
       # isn't re-fetched and the app isn't recompiled from scratch each run.
@@ -50,9 +57,9 @@ jobs:
           path: |
             ${{ env.DERIVED_DATA }}/SourcePackages
             ${{ env.DERIVED_DATA }}/Build
-          key: ${{ runner.os }}-xcode-deriveddata-${{ hashFiles('ios/Fuente/Fuente.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: ${{ runner.os }}-${{ steps.xcode.outputs.version }}-deriveddata-${{ hashFiles('ios/Fuente/Fuente.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            ${{ runner.os }}-xcode-deriveddata-
+            ${{ runner.os }}-${{ steps.xcode.outputs.version }}-deriveddata-
 
       - name: Resolve an iPhone simulator (by UDID)
         id: sim
