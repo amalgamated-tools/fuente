@@ -1,6 +1,6 @@
 BACKEND_DIR := backend
 
-.PHONY: dev run build test tidy protos lint hardfmt fmt update-backend-deps
+.PHONY: dev run build test tidy protos lint hardfmt fmt update-backend-deps modernize testsum
 
 GOLANGCI_LINT_CMD = go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.11.3
 
@@ -28,6 +28,12 @@ hardfmt:
 ## test: run the backend test suite
 test:
 	cd $(BACKEND_DIR) && go test -race ./...
+
+testsum:
+	cd $(BACKEND_DIR) && gotestsum -- -v ./...
+
+modernize:
+	cd $(BACKEND_DIR) && go run golang.org/x/tools/go/analysis/passes/modernize/cmd/modernize@latest -fix  ./...	
 
 # Update Go dependencies (if needed)
 update-backend-deps:
