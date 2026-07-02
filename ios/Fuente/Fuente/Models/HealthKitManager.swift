@@ -296,7 +296,7 @@ class HealthKitManager: ObservableObject {
                 }
                 if let metadata = sample.metadata {
                     record.metadata = metadata.reduce(into: [String: String]()) { dict, entry in
-                        dict[entry.key] = String(describing: entry.value)
+                        dict[entry.key] = Self.stringifyMetadataValue(entry.value)
                     }
                 }
 
@@ -512,5 +512,28 @@ class HealthKitManager: ObservableObject {
             return nil
         }
         return sum.doubleValue(for: unit)
+    }
+
+    // Serializes a HealthKit metadata value (typed as Any) into a predictable
+    // string. NSNumber booleans become "true"/"false" (not "0"/"1"), other
+    // numbers use their plain string value, and dates use ISO 8601 so
+    // downstream consumers get a stable, locale-independent format.
+    private static let metadataDateFormatter = ISO8601DateFormatter()
+
+    static func stringifyMetadataValue(_ value: Any) -> String {
+        switch value {
+        case let string as String:
+            return string
+        case let number as NSNumber:
+            // CFBoolean is bridged to NSNumber; distinguish it from numerics.
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return number.boolValue ? "true" : "false"
+            }
+            return number.stringValue
+        case let date as Date:
+            return metadataDateFormatter.string(from: date)
+        default:
+            return String(describing: value)
+        }
     }
 }
