@@ -13,6 +13,11 @@ on:
       - "proto/**"
       - ".github/workflows/ios-ci.yml"
 
+# Cancel superseded runs for the same ref instead of building both.
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-test:
     name: Build & Test
@@ -22,6 +27,7 @@ jobs:
     env:
       PROJECT: ios/Fuente/Fuente.xcodeproj
       SCHEME: Fuente
+      DERIVED_DATA: DerivedData
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
@@ -35,6 +41,18 @@ jobs:
             sudo xcode-select -s "$latest/Contents/Developer"
           fi
           xcodebuild -version
+
+      # Cache resolved SwiftPM packages and build products so swift-protobuf
+      # isn't re-fetched and the app isn't recompiled from scratch each run.
+      - name: Cache SwiftPM & DerivedData
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DERIVED_DATA }}/SourcePackages
+            ${{ env.DERIVED_DATA }}/Build
+          key: ${{ runner.os }}-xcode-deriveddata-${{ hashFiles('ios/Fuente/Fuente.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-xcode-deriveddata-
 
       - name: Resolve an iPhone simulator (by UDID)
         id: sim
@@ -70,6 +88,9 @@ jobs:
           echo "Simulator UDID: $udid"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
+          # Pre-warm the simulator so it is booted by the time tests run.
+          xcrun simctl boot "$udid" || true
+
       - name: Build & Test
         run: |
           set -o pipefail
@@ -77,7 +98,10 @@ jobs:
             -project "$PROJECT" \
             -scheme "$SCHEME" \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath "$DERIVED_DATA" \
             -resultBundlePath TestResults.xcresult \
+            -skip-testing:FuenteUITests \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Upload test results

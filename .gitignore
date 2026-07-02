@@ -13,7 +13,9 @@ Icon_
 **/xcuserdata/
 **/*.xcuserdata/
 *.xcuserstate
-*.xcworkspace
+# Ignore standalone .xcworkspace bundles, but NOT the project.xcworkspace
+# inside an .xcodeproj (its shared data / Package.resolved must be committed).
+/*.xcworkspace
 *.mode1v3
 *.mode2v3
 *.storyboarduserstate

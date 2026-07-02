@@ -13,6 +13,11 @@ on:
       - "proto/**"
       - ".github/workflows/go-ci.yml"
 
+# Cancel superseded runs for the same ref instead of building both.
+concurrency:
+  group: go-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-test:
     name: Build & Test
