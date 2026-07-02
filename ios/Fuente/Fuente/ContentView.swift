@@ -74,6 +74,22 @@ struct ContentView: View {
                     }
                 }
             }
+            
+            #if DEBUG
+            Button(action: {
+                Task { await hkManager.seedSampleData() }
+            }) {
+                Text("Seed Sample Data (Debug)")
+                    .font(.footnote)
+                    .bold()
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(Color.orange.opacity(0.85))
+                    .foregroundColor(.white)
+                    .cornerRadius(12)
+            }
+            .disabled(hkManager.isExporting)
+            #endif
         }
         .padding(30)
     }

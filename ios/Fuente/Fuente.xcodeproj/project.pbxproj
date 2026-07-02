@@ -423,6 +423,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Fuente/Info.plist;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "This app exports your historical health metrics directly to local and self-hosted destinations for personal data archiving.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Debug builds write sample health records into the local store so exports can be tested.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -458,6 +459,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Fuente/Info.plist;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "This app exports your historical health metrics directly to local and self-hosted destinations for personal data archiving.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Debug builds write sample health records into the local store so exports can be tested.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

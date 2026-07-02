@@ -85,6 +85,62 @@ class HealthKitManager: ObservableObject {
         }
     }
     
+    #if DEBUG
+    // Writes a handful of recent samples into the (empty) Simulator HealthKit
+    // store so exports have something to send. Requires write authorization,
+    // which is only requested here — the normal flow stays read-only.
+    func seedSampleData() async {
+        guard HKHealthStore.isHealthDataAvailable() else {
+            self.statusMessage = "HealthKit is not available on this device."
+            return
+        }
+        
+        let heartRate = HKQuantityType.quantityType(forIdentifier: .heartRate)!
+        let stepCount = HKQuantityType.quantityType(forIdentifier: .stepCount)!
+        let bodyMass = HKQuantityType.quantityType(forIdentifier: .bodyMass)!
+        let writeTypes: Set<HKSampleType> = [heartRate, stepCount, bodyMass]
+        
+        do {
+            try await healthStore.requestAuthorization(toShare: writeTypes, read: typesToRead)
+        } catch {
+            self.statusMessage = "Seed authorization failed: \(error.localizedDescription)"
+            return
+        }
+        
+        let now = Date()
+        var samples: [HKSample] = []
+        
+        // A few heart-rate readings over the last hour.
+        let bpm = HKUnit.count().unitDivided(by: .minute())
+        for (offset, value) in [(5, 72.0), (20, 81.0), (45, 65.0)] {
+            let date = now.addingTimeInterval(TimeInterval(-offset * 60))
+            samples.append(HKQuantitySample(
+                type: heartRate,
+                quantity: HKQuantity(unit: bpm, doubleValue: value),
+                start: date, end: date))
+        }
+        
+        // A step-count total over the last hour.
+        samples.append(HKQuantitySample(
+            type: stepCount,
+            quantity: HKQuantity(unit: .count(), doubleValue: 1234),
+            start: now.addingTimeInterval(-3600), end: now))
+        
+        // A single body-mass reading.
+        samples.append(HKQuantitySample(
+            type: bodyMass,
+            quantity: HKQuantity(unit: .gramUnit(with: .kilo), doubleValue: 74.5),
+            start: now, end: now))
+        
+        do {
+            try await healthStore.save(samples)
+            self.statusMessage = "✅ Seeded \(samples.count) sample records."
+        } catch {
+            self.statusMessage = "Seeding failed: \(error.localizedDescription)"
+        }
+    }
+    #endif
+    
     // Kicks off an export, retaining the Task so it can be cancelled.
     func startExport() {
         guard exportTask == nil else { return }
