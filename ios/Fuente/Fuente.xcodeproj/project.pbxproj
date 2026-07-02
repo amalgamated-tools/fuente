@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		BE76BDB62FE6FECA0013DC33 /* SwiftProtobuf in Frameworks */ = {isa = PBXBuildFile; productRef = BE76BDB52FE6FECA0013DC33 /* SwiftProtobuf */; };
+		BE76BDC02FE6FECA0013DC33 /* SwiftProtobuf in Frameworks */ = {isa = PBXBuildFile; productRef = BE76BDC12FE6FECA0013DC33 /* SwiftProtobuf */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -77,6 +78,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BE76BDC02FE6FECA0013DC33 /* SwiftProtobuf in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -154,6 +156,7 @@
 			);
 			name = FuenteTests;
 			packageProductDependencies = (
+				BE76BDC12FE6FECA0013DC33 /* SwiftProtobuf */,
 			);
 			productName = FuenteTests;
 			productReference = BE76BD962FE6FA740013DC33 /* FuenteTests.xctest */;
@@ -616,6 +619,11 @@
 
 /* Begin XCSwiftPackageProductDependency section */
 		BE76BDB52FE6FECA0013DC33 /* SwiftProtobuf */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BE76BDB42FE6FECA0013DC33 /* XCRemoteSwiftPackageReference "swift-protobuf" */;
+			productName = SwiftProtobuf;
+		};
+		BE76BDC12FE6FECA0013DC33 /* SwiftProtobuf */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = BE76BDB42FE6FECA0013DC33 /* XCRemoteSwiftPackageReference "swift-protobuf" */;
 			productName = SwiftProtobuf;
