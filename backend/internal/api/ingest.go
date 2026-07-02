@@ -84,18 +84,28 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 // payload is visible during ingest. Optional sub-messages (source, device,
 // workout, metadata) are only printed when present.
 func logRecord(n int, record *pb.HealthRecord) {
+	tsStr := "<unset>"
+	if ts := record.GetTimestamp(); ts != nil {
+		tsStr = ts.AsTime().Local().String()
+	}
+	startStr := tsStr
+	if ts := record.GetStartDate(); ts != nil {
+		startStr = ts.AsTime().Local().String()
+	}
+	endStr := tsStr
+	if ts := record.GetEndDate(); ts != nil {
+		endStr = ts.AsTime().Local().String()
+	}
+
 	log.Printf("   [%d] %s | Type: %s | Value: %.2f %s | Time: %s\n",
 		n,
 		record.GetUuid(),
 		record.GetType(),
 		record.GetValue(),
 		record.GetUnit(),
-		record.GetTimestamp().AsTime().Local().String(),
+		tsStr,
 	)
-	log.Printf("       ⏱  Interval: %s → %s\n",
-		record.GetStartDate().AsTime().Local().String(),
-		record.GetEndDate().AsTime().Local().String(),
-	)
+	log.Printf("       ⏱  Interval: %s → %s\n", startStr, endStr)
 	if c := record.GetCount(); c != 0 {
 		log.Printf("       #  Count: %d\n", c)
 	}
@@ -139,11 +149,18 @@ func logRecord(n int, record *pb.HealthRecord) {
 			w.GetTotalSwimmingStrokeCount(),
 		)
 		for j, ev := range w.GetEvents() {
+			startStr, endStr := "<unset>", "<unset>"
+			if ts := ev.GetStartDate(); ts != nil {
+				startStr = ts.AsTime().Local().String()
+			}
+			if ts := ev.GetEndDate(); ts != nil {
+				endStr = ts.AsTime().Local().String()
+			}
 			log.Printf("          ↳ event[%d] type=%d %s → %s\n",
 				j+1,
 				ev.GetType(),
-				ev.GetStartDate().AsTime().Local().String(),
-				ev.GetEndDate().AsTime().Local().String(),
+				startStr,
+				endStr,
 			)
 		}
 	}

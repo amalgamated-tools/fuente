@@ -31,13 +31,16 @@ func setupLogging() (*os.File, error) {
 func main() {
 	logFile, err := setupLogging()
 	if err != nil {
-		log.Fatalf("❌ Failed to open log file: %v\n", err)
+		// Keep the server running even if file logging can't be enabled (e.g. read-only FS).
+		log.SetOutput(os.Stdout)
+		log.Printf("⚠️ Failed to open log file; continuing with stdout only: %v\n", err)
+	} else {
+		defer func() {
+			if err := logFile.Close(); err != nil {
+				log.Printf("❌ Failed to close log file: %v\n", err)
+			}
+		}()
 	}
-	defer func() {
-		if err := logFile.Close(); err != nil {
-			log.Printf("❌ Failed to close log file: %v\n", err)
-		}
-	}()
 
 	healthHandler := api.NewHealthHandler()
 
