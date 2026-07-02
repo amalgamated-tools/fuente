@@ -42,14 +42,31 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// 4. Print out metrics to the console for testing verification
+	// 4. Deduplicate by HealthKit UUID and log for verification.
 	records := payload.GetRecords()
 	log.Printf("✅ Successfully parsed payload! Total records received: %d\n", len(records))
 
-	for i, record := range records {
-		// Just log the first few or all since we limited it to 10 per type
-		log.Printf("   [%d] Type: %s | Value: %.2f %s | Time: %s\n",
+	seen := make(map[string]struct{}, len(records))
+	var deduped []*pb.HealthRecord
+	var skipped int
+	for _, record := range records {
+		uuid := record.GetUuid()
+		// Records without a UUID can't be deduped; keep them as-is.
+		if uuid != "" {
+			if _, exists := seen[uuid]; exists {
+				skipped++
+				continue
+			}
+			seen[uuid] = struct{}{}
+		}
+		deduped = append(deduped, record)
+	}
+	log.Printf("🧹 Deduped payload: %d unique, %d duplicates skipped\n", len(deduped), skipped)
+
+	for i, record := range deduped {
+		log.Printf("   [%d] %s | Type: %s | Value: %.2f %s | Time: %s\n",
 			i+1,
+			record.GetUuid(),
 			record.GetType(),
 			record.GetValue(),
 			record.GetUnit(),

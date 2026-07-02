@@ -1,9 +1,18 @@
 #!/bin/bash
+set -euo pipefail
 
-# 1. Generate Go Models (Output directly maps to backend/internal/pb via module configuration)
-protoc --go_out=. --go_opt=module=github.com/amalgamated-tools/fuente ./proto/health.proto
+# --proto_path=proto so the input is referenced as "health.proto", keeping the
+# generated Swift file directly in the output dir (protoc otherwise mirrors the
+# input's directory structure).
 
-# 2. Generate Swift Models (Output overwrites your Xcode model file)
-protoc --swift_out=./ios/Fuente/Models/proto ./proto/health.proto
+# 1. Generate Go models (go_package + module option place the file in backend/internal/pb).
+protoc --proto_path=proto \
+  --go_out=. --go_opt=module=github.com/amalgamated-tools/fuente \
+  health.proto
+
+# 2. Generate Swift models (overwrites the Xcode model file in place).
+protoc --proto_path=proto \
+  --swift_out=./ios/Fuente/Fuente/Models/proto \
+  health.proto
 
 echo "Protobufs compiled successfully for both Go and Swift!"

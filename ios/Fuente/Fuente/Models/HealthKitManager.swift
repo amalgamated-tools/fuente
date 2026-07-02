@@ -282,6 +282,7 @@ class HealthKitManager: ObservableObject {
             return samples.compactMap { sample in
                 var record = Health_HealthRecord()
                 record.type = sampleType.identifier
+                record.uuid = sample.uuid.uuidString
                 record.timestamp = Google_Protobuf_Timestamp(date: sample.endDate)
                 
                 // Differentiate between numeric records (Quantity) and categorical state records (Sleep)

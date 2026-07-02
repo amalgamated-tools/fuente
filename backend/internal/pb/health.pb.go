@@ -2,7 +2,7 @@
 // versions:
 // 	protoc-gen-go v1.36.11
 // 	protoc        v7.35.1
-// source: proto/health.proto
+// source: health.proto
 
 package pb
 
@@ -23,18 +23,20 @@ const (
 )
 
 type HealthRecord struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
-	Value         float64                `protobuf:"fixed64,2,opt,name=value,proto3" json:"value,omitempty"`
-	Unit          string                 `protobuf:"bytes,3,opt,name=unit,proto3" json:"unit,omitempty"`
-	Timestamp     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Type      string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	Value     float64                `protobuf:"fixed64,2,opt,name=value,proto3" json:"value,omitempty"`
+	Unit      string                 `protobuf:"bytes,3,opt,name=unit,proto3" json:"unit,omitempty"`
+	Timestamp *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	// Stable HealthKit sample UUID, used as the dedupe key on ingest.
+	Uuid          string `protobuf:"bytes,5,opt,name=uuid,proto3" json:"uuid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *HealthRecord) Reset() {
 	*x = HealthRecord{}
-	mi := &file_proto_health_proto_msgTypes[0]
+	mi := &file_health_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -46,7 +48,7 @@ func (x *HealthRecord) String() string {
 func (*HealthRecord) ProtoMessage() {}
 
 func (x *HealthRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_health_proto_msgTypes[0]
+	mi := &file_health_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -59,7 +61,7 @@ func (x *HealthRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthRecord.ProtoReflect.Descriptor instead.
 func (*HealthRecord) Descriptor() ([]byte, []int) {
-	return file_proto_health_proto_rawDescGZIP(), []int{0}
+	return file_health_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *HealthRecord) GetType() string {
@@ -90,6 +92,13 @@ func (x *HealthRecord) GetTimestamp() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *HealthRecord) GetUuid() string {
+	if x != nil {
+		return x.Uuid
+	}
+	return ""
+}
+
 type HealthExportPayload struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
@@ -100,7 +109,7 @@ type HealthExportPayload struct {
 
 func (x *HealthExportPayload) Reset() {
 	*x = HealthExportPayload{}
-	mi := &file_proto_health_proto_msgTypes[1]
+	mi := &file_health_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -112,7 +121,7 @@ func (x *HealthExportPayload) String() string {
 func (*HealthExportPayload) ProtoMessage() {}
 
 func (x *HealthExportPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_health_proto_msgTypes[1]
+	mi := &file_health_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -125,7 +134,7 @@ func (x *HealthExportPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthExportPayload.ProtoReflect.Descriptor instead.
 func (*HealthExportPayload) Descriptor() ([]byte, []int) {
-	return file_proto_health_proto_rawDescGZIP(), []int{1}
+	return file_health_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *HealthExportPayload) GetUserId() string {
@@ -142,39 +151,40 @@ func (x *HealthExportPayload) GetRecords() []*HealthRecord {
 	return nil
 }
 
-var File_proto_health_proto protoreflect.FileDescriptor
+var File_health_proto protoreflect.FileDescriptor
 
-const file_proto_health_proto_rawDesc = "" +
+const file_health_proto_rawDesc = "" +
 	"\n" +
-	"\x12proto/health.proto\x12\x06health\x1a\x1fgoogle/protobuf/timestamp.proto\"\x86\x01\n" +
+	"\fhealth.proto\x12\x06health\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9a\x01\n" +
 	"\fHealthRecord\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x01R\x05value\x12\x12\n" +
 	"\x04unit\x18\x03 \x01(\tR\x04unit\x128\n" +
-	"\ttimestamp\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\"^\n" +
+	"\ttimestamp\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\x12\x12\n" +
+	"\x04uuid\x18\x05 \x01(\tR\x04uuid\"^\n" +
 	"\x13HealthExportPayload\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12.\n" +
 	"\arecords\x18\x02 \x03(\v2\x14.health.HealthRecordR\arecordsB9Z7github.com/amalgamated-tools/fuente/backend/internal/pbb\x06proto3"
 
 var (
-	file_proto_health_proto_rawDescOnce sync.Once
-	file_proto_health_proto_rawDescData []byte
+	file_health_proto_rawDescOnce sync.Once
+	file_health_proto_rawDescData []byte
 )
 
-func file_proto_health_proto_rawDescGZIP() []byte {
-	file_proto_health_proto_rawDescOnce.Do(func() {
-		file_proto_health_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_proto_health_proto_rawDesc), len(file_proto_health_proto_rawDesc)))
+func file_health_proto_rawDescGZIP() []byte {
+	file_health_proto_rawDescOnce.Do(func() {
+		file_health_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_health_proto_rawDesc), len(file_health_proto_rawDesc)))
 	})
-	return file_proto_health_proto_rawDescData
+	return file_health_proto_rawDescData
 }
 
-var file_proto_health_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
-var file_proto_health_proto_goTypes = []any{
+var file_health_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_health_proto_goTypes = []any{
 	(*HealthRecord)(nil),          // 0: health.HealthRecord
 	(*HealthExportPayload)(nil),   // 1: health.HealthExportPayload
 	(*timestamppb.Timestamp)(nil), // 2: google.protobuf.Timestamp
 }
-var file_proto_health_proto_depIdxs = []int32{
+var file_health_proto_depIdxs = []int32{
 	2, // 0: health.HealthRecord.timestamp:type_name -> google.protobuf.Timestamp
 	0, // 1: health.HealthExportPayload.records:type_name -> health.HealthRecord
 	2, // [2:2] is the sub-list for method output_type
@@ -184,26 +194,26 @@ var file_proto_health_proto_depIdxs = []int32{
 	0, // [0:2] is the sub-list for field type_name
 }
 
-func init() { file_proto_health_proto_init() }
-func file_proto_health_proto_init() {
-	if File_proto_health_proto != nil {
+func init() { file_health_proto_init() }
+func file_health_proto_init() {
+	if File_health_proto != nil {
 		return
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_health_proto_rawDesc), len(file_proto_health_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_health_proto_rawDesc), len(file_health_proto_rawDesc)),
 			NumEnums:      0,
 			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
-		GoTypes:           file_proto_health_proto_goTypes,
-		DependencyIndexes: file_proto_health_proto_depIdxs,
-		MessageInfos:      file_proto_health_proto_msgTypes,
+		GoTypes:           file_health_proto_goTypes,
+		DependencyIndexes: file_health_proto_depIdxs,
+		MessageInfos:      file_health_proto_msgTypes,
 	}.Build()
-	File_proto_health_proto = out.File
-	file_proto_health_proto_goTypes = nil
-	file_proto_health_proto_depIdxs = nil
+	File_health_proto = out.File
+	file_health_proto_goTypes = nil
+	file_health_proto_depIdxs = nil
 }
