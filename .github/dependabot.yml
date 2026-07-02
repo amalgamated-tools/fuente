@@ -9,7 +9,7 @@ updates:
     directory: "/backend" # Location of package manifests
     schedule:
       interval: "weekly"
-  - package-ecosystem: "swift" # See documentation for possible values
-    directory: "/ios/Fuente" # Location of package manifests
-    schedule:
-      interval: "weekly"
+  # - package-ecosystem: "swift" # Enable once a Package.swift or Package.resolved is committed
+  #   directory: "/ios/Fuente" # Update to the folder containing Package.resolved
+  #   schedule:
+  #     interval: "weekly"
