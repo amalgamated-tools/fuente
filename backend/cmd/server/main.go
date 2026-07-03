@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/amalgamated-tools/fuente/internal/api"
+	"github.com/amalgamated-tools/fuente/internal/db"
 )
 
 // bufferedLogFile wraps a log file in a buffered writer so that the many
@@ -60,6 +61,16 @@ func main() {
 			}
 		}()
 	}
+
+	database, err := db.SetupDatabase()
+	if err != nil {
+		log.Fatalf("❌ Failed to set up database: %v\n", err)
+	}
+	defer func() {
+		if err := database.Close(); err != nil {
+			log.Printf("❌ Failed to close database: %v\n", err)
+		}
+	}()
 
 	healthHandler := api.NewHealthHandler()
 
