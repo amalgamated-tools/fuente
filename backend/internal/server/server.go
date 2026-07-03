@@ -76,9 +76,6 @@ func NewServer(ctx context.Context, opts ...ServerOption) (*Server, error) {
 
 	s.healthHandler = NewHealthHandler()
 
-	http.HandleFunc("/api/v1/tracks/stream", s.healthHandler.StreamHealthData)
-	http.HandleFunc("/api/v1/tracks/ingest", s.healthHandler.HandleZipImport)
-
 	s.setupRoutes()
 	return s, nil
 }
@@ -145,4 +142,6 @@ func (s *Server) setupRoutes() {
 		w.WriteHeader(http.StatusOK)
 		_, _ = fmt.Fprint(w, `{"status":"ok"}`)
 	})
+	s.mux.HandleFunc("/api/v1/tracks/stream", s.healthHandler.StreamHealthData)
+	s.mux.HandleFunc("/api/v1/tracks/ingest", s.healthHandler.HandleZipImport)
 }
