@@ -8,12 +8,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
-)
 
-var _, b, _, _ = runtime.Caller(0)
+	dbmigrations "github.com/amalgamated-tools/fuente/db"
+)
 
 func SetupDatabase() (*DB, error) {
 	slog.Debug("Setting up database")
@@ -54,15 +53,8 @@ func setupPostgres(databaseURL string) (*DB, error) {
 }
 
 func setupSQLite() (*DB, error) {
-	// Determine database path: prefer mounted /data folder, fall back to ./db
-	var dbFilePath string
-	if _, err := os.Stat("/data"); err == nil {
-		dbFilePath = "/data/fuente.db"
-		slog.Debug("Using mounted /data folder", slog.String("path", dbFilePath))
-	} else {
-		dbFilePath = filepath.Join(getProjectRoot(), "db", "fuente.db")
-		slog.Debug("Using local db folder", slog.String("path", dbFilePath))
-	}
+	dbFilePath := resolveSQLitePath()
+	slog.Debug("Using SQLite database", slog.String("path", dbFilePath))
 
 	// Ensure parent directory exists
 	dbDir := filepath.Dir(dbFilePath)
@@ -137,16 +129,19 @@ func runMigrations(d *DB) error {
 		return fmt.Errorf("failed to create schema_migrations table: %w", err)
 	}
 
-	// Select migration directory based on dialect
-	subdir := "sqlite"
+	// Select embedded migration filesystem based on dialect
+	var migrationsFS fs.FS
+	subdir := "migrations/sqlite"
 	if d.Dialect == DialectPostgres {
-		subdir = "postgres"
+		subdir = "migrations/postgres"
+		migrationsFS = dbmigrations.PostgresMigrations
+	} else {
+		migrationsFS = dbmigrations.SQLiteMigrations
 	}
-	migrationsDir := filepath.Join(getProjectRoot(), "db", "migrations", subdir)
 
-	entries, err := os.ReadDir(migrationsDir)
+	entries, err := fs.ReadDir(migrationsFS, subdir)
 	if err != nil {
-		return fmt.Errorf("failed to read migrations directory %s: %w", migrationsDir, err)
+		return fmt.Errorf("failed to read embedded migrations for %s: %w", subdir, err)
 	}
 
 	var migrations []fs.DirEntry
@@ -161,6 +156,12 @@ func runMigrations(d *DB) error {
 		return migrations[i].Name() < migrations[j].Name()
 	})
 
+	// Determine placeholder syntax based on dialect
+	placeholder := "?"
+	if d.Dialect == DialectPostgres {
+		placeholder = "$1"
+	}
+
 	// Execute each migration
 	for _, migration := range migrations {
 		filename := migration.Name()
@@ -168,7 +169,7 @@ func runMigrations(d *DB) error {
 
 		// Check if migration has already been applied
 		var applied int
-		err := d.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations WHERE version = $1", version).Scan(&applied)
+		err := d.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations WHERE version = "+placeholder, version).Scan(&applied)
 		if err != nil {
 			return fmt.Errorf("failed to check migration status: %w", err)
 		}
@@ -178,9 +179,8 @@ func runMigrations(d *DB) error {
 			continue
 		}
 
-		// Read migration file
-		migrationPath := filepath.Join(migrationsDir, filename)
-		content, err := os.ReadFile(migrationPath)
+		// Read migration file from embedded FS
+		content, err := fs.ReadFile(migrationsFS, subdir+"/"+filename)
 		if err != nil {
 			return fmt.Errorf("failed to read migration file %s: %w", filename, err)
 		}
@@ -214,7 +214,7 @@ func runMigrations(d *DB) error {
 		}
 
 		// Record migration within the same transaction
-		if _, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations (version) VALUES ($1)", version); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations (version) VALUES ("+placeholder+")", version); err != nil {
 			if rbErr := tx.Rollback(); rbErr != nil {
 				return fmt.Errorf("failed to record migration %s: %v (rollback error: %w)", filename, err, rbErr)
 			}
@@ -397,22 +397,21 @@ func removeInlineComments(sql string) string {
 	return result.String()
 }
 
-func getProjectRoot() string {
-	if root := os.Getenv("FUENTE_PROJECT_ROOT"); root != "" {
-		return root
+// resolveSQLitePath determines the SQLite database file path.
+// Priority: DATABASE_PATH env var > /data directory > user cache directory.
+func resolveSQLitePath() string {
+	if p := os.Getenv("DATABASE_PATH"); p != "" {
+		return p
 	}
 
-	// Default to the runtime working directory (common for local dev) and also
-	// support running from the repo root.
-	if wd, err := os.Getwd(); err == nil {
-		if _, err := os.Stat(filepath.Join(wd, "go.mod")); err == nil {
-			return wd
-		}
-		if _, err := os.Stat(filepath.Join(wd, "backend", "go.mod")); err == nil {
-			return filepath.Join(wd, "backend")
-		}
+	if info, err := os.Stat("/data"); err == nil && info.IsDir() {
+		return "/data/fuente.db"
 	}
 
-	// Fallback to the source-tree path embedded in the binary (best-effort).
-	return filepath.Clean(filepath.Join(filepath.Dir(b), "../..")) //nolint:gocritic // This is a safe operation.
+	cacheDir, err := os.UserCacheDir()
+	if err == nil {
+		return filepath.Join(cacheDir, "fuente", "fuente.db")
+	}
+
+	return filepath.Join(os.TempDir(), "fuente", "fuente.db")
 }
