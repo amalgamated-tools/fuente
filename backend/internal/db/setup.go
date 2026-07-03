@@ -90,7 +90,8 @@ func setupSQLite(ctx context.Context) (*DB, error) {
 
 	// Open database with modernc.org/sqlite pure Go driver
 	slog.Debug("Opening database", slog.String("path", dbFilePath))
-	dsn := fmt.Sprintf("file:%s?_busy_timeout=5000", dbFilePath)
+	u := url.URL{Scheme: "file", Path: dbFilePath, RawQuery: "_busy_timeout=5000"}
+	dsn := u.String()
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		slog.Error("Failed to open database", slog.String("path", dbFilePath), slog.Any("error", err))
