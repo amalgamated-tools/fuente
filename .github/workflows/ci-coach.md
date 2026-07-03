@@ -8,12 +8,15 @@ on:
     pull-requests: read
   steps:
     - id: check
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: |
         MAX_OPEN_PRS=8
-        if [[ "$GITHUB_EVENT_NAME" != "schedule" ]]; then exit 0; fi
         COUNT=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --search 'in:title "[ci-coach]"' --json number --jq 'length')
-        [[ "$COUNT" -lt "$MAX_OPEN_PRS" ]]
-      # exits 0 if not scheduled or <MAX_OPEN_PRS open PRs, 1 if ≥MAX_OPEN_PRS
+        if [[ "$COUNT" -ge "$MAX_OPEN_PRS" ]]; then
+          echo "Too many open [ci-coach] PRs ($COUNT >= $MAX_OPEN_PRS), skipping"
+          exit 1
+        fi
 
 if: needs.pre_activation.outputs.check_result == 'success'
 
@@ -26,7 +29,10 @@ network:
   - rust
   - java
 
-permissions: read-all
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
 
 tracker-id: ci-coach-daily
 
@@ -130,7 +136,7 @@ If you identify valuable improvements:
 
 2. **Document the changes** thoroughly in the PR description
 
-3. **Deduplication check**: Before creating a new PR, search for existing open PRs with the `[ci-coach]` title prefix. If one already exists, update that PR with your new findings rather than creating a new one. This prevents duplicate PR spam when multiple workflow runs overlap or trigger in quick succession.
+3. **Deduplication check**: Before creating a new PR, search for existing open PRs with the `[ci-coach]` title prefix. If one already exists, report that the analysis was skipped because a coach PR is already open. This prevents duplicate PR spam when multiple workflow runs overlap or trigger in quick succession.
 
 4. **Create a pull request** with clear rationale (only if no existing open `[ci-coach]` PR was found)
 
@@ -246,7 +252,7 @@ When creating a PR, use this structure:
 ✅ Collected metrics from recent runs
 ✅ Identified optimization opportunities OR confirmed workflows are well-optimized
 ✅ If changes proposed: Checked for existing open `[ci-coach]` PRs before creating a new one
-✅ If changes proposed: Created or updated PR with clear rationale and expected impact
+✅ If changes proposed: Created PR with clear rationale and expected impact (skipped if existing PR found)
 ✅ If no changes: Used noop tool to report analysis complete
 ✅ Completed analysis in under 30 minutes
 
