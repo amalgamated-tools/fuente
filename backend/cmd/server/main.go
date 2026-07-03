@@ -17,8 +17,9 @@ import (
 var version = "dev"
 
 func main() {
+	otel.Version = version
 	otel.SetupLogger()
-	slog.Info("fuente", slog.String("version", version))
+	slog.Info("fuente starting")
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 

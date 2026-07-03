@@ -23,7 +23,7 @@ func SetupDatabase() (*DB, error) {
 		return setupPostgres(databaseURL)
 	}
 	if databaseURL != "" {
-		return nil, fmt.Errorf("unsupported DATABASE_URL; expected postgres:// or postgresql://")
+		return nil, fmt.Errorf("unsupported DATABASE_URL scheme; expected postgres:// or postgresql://")
 	}
 	return setupSQLite()
 }
@@ -221,10 +221,23 @@ func runMigrations(d *DB) error {
 			return fmt.Errorf("migration %s has no '-- migrate:up' section", filename)
 		}
 
-		// Run this migration in a transaction to ensure all-or-nothing execution
+		// Run this migration in a transaction to ensure all-or-nothing execution.
+		// Re-check inside the transaction to prevent races with concurrent startup.
 		tx, err := d.BeginTx(ctx, nil)
 		if err != nil {
 			return fmt.Errorf("failed to begin transaction for migration %s: %w", filename, err)
+		}
+
+		var alreadyApplied int
+		err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations WHERE version = "+placeholder, version).Scan(&alreadyApplied)
+		if err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("failed to re-check migration status for %s: %w", filename, err)
+		}
+		if alreadyApplied > 0 {
+			_ = tx.Rollback()
+			slog.Debug("Migration already applied (concurrent)", slog.String("version", version))
+			continue
 		}
 
 		// Execute migration - split by semicolon to handle multiple statements

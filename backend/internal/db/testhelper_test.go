@@ -15,6 +15,8 @@ func newTestDB(t *testing.T) *DB {
 		t.Fatalf("newTestDB: open: %v", err)
 	}
 
+	sqlDB.SetMaxOpenConns(1)
+
 	if err := sqlDB.Ping(); err != nil {
 		_ = sqlDB.Close()
 		t.Fatalf("newTestDB: ping: %v", err)

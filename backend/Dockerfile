@@ -6,7 +6,7 @@ RUN go mod download
 COPY . .
 RUN go build -ldflags "-X main.version=${VERSION}" -o fuente ./cmd/server
 
-# Stage 2: Final image
+# Final image
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app

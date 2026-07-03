@@ -13,7 +13,6 @@ import (
 	"github.com/amalgamated-tools/fuente/internal/otel"
 	"github.com/amalgamated-tools/fuente/internal/server/middleware"
 	"github.com/justinas/alice"
-	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -102,6 +101,10 @@ func (s *Server) Run(ctx context.Context) error {
 		IdleTimeout:  HTTPIdleTimeout,
 	}
 
+	// Register HTTP server shutdown before starting the goroutine to avoid a race.
+	// Prepend so that the HTTP server drains before DB/other resources are closed.
+	s.shutdownFuncs = append([]ShutdownFunc{s.httpServer.Shutdown}, s.shutdownFuncs...)
+
 	errCh := make(chan error, 1)
 	go func() {
 		defer close(errCh)
@@ -112,8 +115,6 @@ func (s *Server) Run(ctx context.Context) error {
 			cancel()
 		}
 	}()
-
-	s.shutdownFuncs = append(s.shutdownFuncs, s.httpServer.Shutdown)
 
 	<-ctx.Done()
 
@@ -126,19 +127,16 @@ func (s *Server) Run(ctx context.Context) error {
 }
 
 func (s *Server) shutdown(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, ShutdownGracePeriod)
+	ctx, cancel := context.WithTimeout(context.Background(), ShutdownGracePeriod)
 	defer cancel()
 
-	shutdownGroup, ctx := errgroup.WithContext(ctx)
-
-	for _, shutdownFn := range s.shutdownFuncs {
-		fn := shutdownFn
-		shutdownGroup.Go(func() error {
-			return fn(ctx)
-		})
+	for _, fn := range s.shutdownFuncs {
+		if err := fn(ctx); err != nil {
+			return err
+		}
 	}
 
-	return shutdownGroup.Wait()
+	return nil
 }
 
 func (s *Server) setupRoutes() {

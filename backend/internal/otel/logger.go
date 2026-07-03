@@ -44,10 +44,10 @@ func SetupLogger() {
 		logger = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{AddSource: addSource, Level: level}))
 	}
 
-	// Try to get version from build info
-	info, ok := debug.ReadBuildInfo()
-	if ok {
-		if info.Main.Version != "" {
+	// Try to get version from build info only if not already set via -ldflags
+	if Version == "dev" {
+		info, ok := debug.ReadBuildInfo()
+		if ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
 			Version = info.Main.Version
 		}
 	}
