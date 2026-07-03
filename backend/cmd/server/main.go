@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/amalgamated-tools/fuente/internal/db"
 	"github.com/amalgamated-tools/fuente/internal/otel"
@@ -17,17 +19,17 @@ var version = "dev"
 func main() {
 	otel.SetupLogger()
 	slog.Info("fuente", slog.String("version", version))
-	cancelCtx, cancelAll := context.WithCancel(context.Background())
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
 
-	if err := realMain(cancelCtx); err != nil {
-		slog.ErrorContext(cancelCtx, "error occurred", slog.Any("error", err))
-		cancelAll()
+	if err := realMain(ctx); err != nil {
+		slog.ErrorContext(ctx, "error occurred", slog.Any("error", err))
 		os.Exit(1)
 	}
 }
 
 // This is the real main function. That's why it's called realMain.
-func realMain(cancelCtx context.Context) error { //nolint:contextcheck // The newctx context comes from the StartTracer function, so it's already wrapped.
+func realMain(ctx context.Context) error {
 	port := flag.Int("port", 8080, "port to listen on")
 	flag.Parse()
 
@@ -35,14 +37,14 @@ func realMain(cancelCtx context.Context) error { //nolint:contextcheck // The ne
 	if p := os.Getenv("PORT"); p != "" {
 		_, err := fmt.Sscanf(p, "%d", port)
 		if err != nil {
-			slog.ErrorContext(cancelCtx, "invalid PORT value", slog.Any("error", err))
+			slog.ErrorContext(ctx, "invalid PORT value", slog.Any("error", err))
 			return fmt.Errorf("invalid PORT value: %w", err)
 		}
 	}
 
 	database, err := db.SetupDatabase()
 	if err != nil {
-		slog.ErrorContext(cancelCtx, "failed to setup database", slog.Any("error", err))
+		slog.ErrorContext(ctx, "failed to setup database", slog.Any("error", err))
 		return fmt.Errorf("failed to setup database: %w", err)
 	}
 	defer func() {
@@ -52,15 +54,15 @@ func realMain(cancelCtx context.Context) error { //nolint:contextcheck // The ne
 	}()
 
 	http, err := server.NewServer(
-		cancelCtx,
+		ctx,
 		server.WithPort(*port),
 		server.WithDB(database),
 	)
 	if err != nil {
-		slog.ErrorContext(cancelCtx, "failed to create server", slog.Any("error", err))
+		slog.ErrorContext(ctx, "failed to create server", slog.Any("error", err))
 		return fmt.Errorf("failed to create server: %w", err)
 	}
-	slog.InfoContext(cancelCtx, "Starting HTTP server", slog.Int("port", *port))
+	slog.InfoContext(ctx, "Starting HTTP server", slog.Int("port", *port))
 
-	return http.Run(cancelCtx)
+	return http.Run(ctx)
 }

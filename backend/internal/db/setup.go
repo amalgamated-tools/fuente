@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -31,16 +32,27 @@ func isPostgresURL(url string) bool {
 	return strings.HasPrefix(url, "postgres://") || strings.HasPrefix(url, "postgresql://")
 }
 
+func redactDatabaseURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "<unparseable>"
+	}
+	if u.User != nil {
+		u.User = url.UserPassword("REDACTED", "REDACTED")
+	}
+	return u.Redacted()
+}
+
 func setupPostgres(databaseURL string) (*DB, error) {
 	slog.Debug("Opening PostgreSQL database")
 	sqlDB, err := sql.Open("pgx", databaseURL)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open postgres database: %w", err)
+		return nil, fmt.Errorf("failed to open postgres database (%s): %w", redactDatabaseURL(databaseURL), err)
 	}
 
 	if err := sqlDB.Ping(); err != nil {
 		_ = sqlDB.Close()
-		return nil, fmt.Errorf("failed to ping postgres database: %w", err)
+		return nil, fmt.Errorf("failed to ping postgres database (%s): %w", redactDatabaseURL(databaseURL), err)
 	}
 
 	slog.Debug("PostgreSQL connection established")
@@ -78,11 +90,16 @@ func setupSQLite() (*DB, error) {
 
 	// Open database with modernc.org/sqlite pure Go driver
 	slog.Debug("Opening database", slog.String("path", dbFilePath))
-	sqlDB, err := sql.Open("sqlite", dbFilePath)
+	dsn := fmt.Sprintf("file:%s?_busy_timeout=5000", dbFilePath)
+	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		slog.Error("Failed to open database", slog.String("path", dbFilePath), slog.Any("error", err))
 		return nil, fmt.Errorf("failed to open database at %s: %w", dbFilePath, err)
 	}
+
+	// SQLite does not support concurrent writers; cap the pool to one connection
+	// so all PRAGMAs (especially foreign_keys) apply to every query.
+	sqlDB.SetMaxOpenConns(1)
 
 	// Verify connection
 	if err := sqlDB.Ping(); err != nil {

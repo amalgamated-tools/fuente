@@ -1,10 +1,10 @@
 -- migrate:up
 CREATE TABLE source_revisions (
   id BIGSERIAL PRIMARY KEY,
-  name TEXT,
-  bundle_identifier TEXT,
-  version TEXT,
-  operating_system_version TEXT,
+  name TEXT NOT NULL DEFAULT '',
+  bundle_identifier TEXT NOT NULL DEFAULT '',
+  version TEXT NOT NULL DEFAULT '',
+  operating_system_version TEXT NOT NULL DEFAULT '',
   UNIQUE (name, bundle_identifier, version, operating_system_version)
 );
 
