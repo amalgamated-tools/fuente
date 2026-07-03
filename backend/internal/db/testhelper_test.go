@@ -41,3 +41,15 @@ func newTestDB(t *testing.T) *DB {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	return d
 }
+
+func TestNewTestDB(t *testing.T) {
+	db := newTestDB(t)
+	var count int
+	err := db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&count)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if count == 0 {
+		t.Error("expected migrations to be applied")
+	}
+}

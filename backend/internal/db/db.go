@@ -108,11 +108,3 @@ type DB struct {
 	*sql.DB
 	Dialect Dialect
 }
-
-// now returns the SQL expression for the current timestamp in the active dialect.
-func (d *DB) now() string {
-	if d.Dialect == DialectPostgres {
-		return "NOW()"
-	}
-	return "datetime('now')"
-}
