@@ -17,8 +17,12 @@ import (
 func SetupDatabase() (*DB, error) {
 	slog.Debug("Setting up database")
 
-	if databaseURL := os.Getenv("DATABASE_URL"); isPostgresURL(databaseURL) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if isPostgresURL(databaseURL) {
 		return setupPostgres(databaseURL)
+	}
+	if databaseURL != "" {
+		return nil, fmt.Errorf("unsupported DATABASE_URL scheme %q; expected postgres:// or postgresql://", databaseURL)
 	}
 	return setupSQLite()
 }
@@ -267,7 +271,6 @@ func extractUpSQL(content string) string {
 
 // splitStatements splits SQL by semicolon, handling strings and inline comments properly
 func splitStatements(sql string) []string {
-	// First, remove inline comments (-- to end of line)
 	sql = removeInlineComments(sql)
 
 	var statements []string
@@ -276,6 +279,8 @@ func splitStatements(sql string) []string {
 	var stringChar rune
 	inTriggerBody := false
 	triggerBodyDepth := 0
+	sawCreateTrigger := false
+	var prevWords []string
 	var i int
 	runes := []rune(sql)
 
@@ -295,7 +300,7 @@ func splitStatements(sql string) []string {
 			word := strings.ToUpper(string(runes[start:i]))
 			current.WriteString(string(runes[start:i]))
 
-			if !inTriggerBody && word == "BEGIN" {
+			if !inTriggerBody && word == "BEGIN" && sawCreateTrigger {
 				inTriggerBody = true
 				triggerBodyDepth = 1
 			} else if inTriggerBody {
@@ -306,7 +311,16 @@ func splitStatements(sql string) []string {
 					triggerBodyDepth--
 					if triggerBodyDepth == 0 {
 						inTriggerBody = false
+						sawCreateTrigger = false
 					}
+				}
+			}
+
+			prevWords = append(prevWords, word)
+			if len(prevWords) >= 2 {
+				last2 := prevWords[len(prevWords)-2] + " " + prevWords[len(prevWords)-1]
+				if last2 == "CREATE TRIGGER" {
+					sawCreateTrigger = true
 				}
 			}
 
@@ -326,6 +340,8 @@ func splitStatements(sql string) []string {
 			} else {
 				statements = append(statements, current.String())
 				current.Reset()
+				prevWords = nil
+				sawCreateTrigger = false
 			}
 		} else {
 			current.WriteRune(char)
@@ -334,7 +350,6 @@ func splitStatements(sql string) []string {
 		i++
 	}
 
-	// Add any remaining statement
 	if current.Len() > 0 {
 		statements = append(statements, current.String())
 	}

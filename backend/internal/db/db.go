@@ -31,32 +31,38 @@ var utcLayouts = []string{
 	"2006-01-02T15:04:05",
 }
 
-// Scan implements sql.Scanner, accepting string or time.Time.
+// Scan implements sql.Scanner, accepting string, []byte, or time.Time.
 func (t *Timestamp) Scan(value any) error {
 	switch v := value.(type) {
 	case time.Time:
 		t.Time = v
 		return nil
+	case []byte:
+		return t.scanString(string(v))
 	case string:
-		for _, layout := range tzLayouts {
-			if parsed, err := time.Parse(layout, v); err == nil {
-				t.Time = parsed
-				return nil
-			}
-		}
-		for _, layout := range utcLayouts {
-			if parsed, err := time.ParseInLocation(layout, v, time.UTC); err == nil {
-				t.Time = parsed
-				return nil
-			}
-		}
-		return fmt.Errorf("Timestamp.Scan: unable to parse %q", v)
+		return t.scanString(v)
 	case nil:
 		t.Time = time.Time{}
 		return nil
 	default:
 		return fmt.Errorf("Timestamp.Scan: unsupported type %T", value)
 	}
+}
+
+func (t *Timestamp) scanString(v string) error {
+	for _, layout := range tzLayouts {
+		if parsed, err := time.Parse(layout, v); err == nil {
+			t.Time = parsed
+			return nil
+		}
+	}
+	for _, layout := range utcLayouts {
+		if parsed, err := time.ParseInLocation(layout, v, time.UTC); err == nil {
+			t.Time = parsed
+			return nil
+		}
+	}
+	return fmt.Errorf("Timestamp.Scan: unable to parse %q", v)
 }
 
 // MarshalJSON outputs the timestamp as a JSON string in RFC3339 format.

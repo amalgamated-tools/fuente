@@ -11,6 +11,8 @@ import (
 	"github.com/amalgamated-tools/fuente/internal/db"
 )
 
+var version string
+
 // bufferedLogFile wraps a log file in a buffered writer so that the many
 // per-record log lines emitted during ingest don't each trigger a
 // synchronous write syscall. Flush on Close so buffered output isn't lost.

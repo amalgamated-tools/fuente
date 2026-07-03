@@ -118,7 +118,9 @@ func TestSetupDatabase_IdempotentMigrations(t *testing.T) {
 	}
 
 	var count1 int
-	_ = db1.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&count1)
+	if err := db1.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&count1); err != nil {
+		t.Fatalf("failed to query schema_migrations after first run: %v", err)
+	}
 	db1.Close()
 
 	// Run setup again on the same database file
@@ -129,7 +131,9 @@ func TestSetupDatabase_IdempotentMigrations(t *testing.T) {
 	defer db2.Close()
 
 	var count2 int
-	_ = db2.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&count2)
+	if err := db2.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&count2); err != nil {
+		t.Fatalf("failed to query schema_migrations after second run: %v", err)
+	}
 
 	if count1 != count2 {
 		t.Errorf("migration count changed on re-run: %d -> %d", count1, count2)
