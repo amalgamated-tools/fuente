@@ -54,7 +54,7 @@ func realMain(ctx context.Context) error {
 		}
 	}()
 
-	http, err := server.NewServer(
+	srv, err := server.NewServer(
 		ctx,
 		server.WithPort(*port),
 		server.WithDB(database),
@@ -65,5 +65,5 @@ func realMain(ctx context.Context) error {
 	}
 	slog.InfoContext(ctx, "Starting HTTP server", slog.Int("port", *port))
 
-	return http.Run(ctx)
+	return srv.Run(ctx)
 }
