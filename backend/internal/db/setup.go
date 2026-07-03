@@ -382,7 +382,7 @@ func removeInlineComments(sql string) string {
 }
 
 // resolveSQLitePath determines the SQLite database file path.
-// Priority: DATABASE_PATH env var > /data directory > user cache directory.
+// Priority: DATABASE_PATH env var > /data directory > user cache directory > temp dir.
 func resolveSQLitePath() string {
 	if p := os.Getenv("DATABASE_PATH"); p != "" {
 		return p

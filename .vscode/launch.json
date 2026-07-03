@@ -9,6 +9,6 @@
             "program": "backend/cmd/server/main.go",
             "envFile": "${workspaceFolder}/.env",
             "showLog": true
-        },
+        }
     ]
 }

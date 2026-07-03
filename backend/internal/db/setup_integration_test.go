@@ -40,7 +40,7 @@ func TestResolveSQLitePath(t *testing.T) {
 			wantContain: "/custom/path/my.db",
 		},
 		{
-			name:        "falls back to cache dir when no env var and no /data",
+			name:        "falls back to default path when DATABASE_PATH is unset",
 			envVars:     map[string]string{"DATABASE_PATH": ""},
 			wantContain: "fuente.db",
 		},

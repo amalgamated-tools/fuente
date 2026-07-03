@@ -64,7 +64,7 @@ func (t Timestamp) MarshalJSON() ([]byte, error) {
 	if t.IsZero() {
 		return []byte(`""`), nil
 	}
-	return []byte(`"` + t.Format(time.RFC3339) + `"`), nil
+	return []byte(`"` + t.Format(time.RFC3339Nano) + `"`), nil
 }
 
 // UnmarshalJSON parses a JSON string in RFC3339 format into a Timestamp.
@@ -78,7 +78,10 @@ func (t *Timestamp) UnmarshalJSON(data []byte) error {
 	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
 		s = s[1 : len(s)-1]
 	}
-	parsed, err := time.Parse(time.RFC3339, s)
+	parsed, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		parsed, err = time.Parse(time.RFC3339, s)
+	}
 	if err != nil {
 		return fmt.Errorf("Timestamp.UnmarshalJSON: %w", err)
 	}
