@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"io"
-	"log"
 	"log/slog"
 	"net/http"
 	"os"
@@ -29,9 +28,10 @@ func (b *bufferedLogFile) Close() error {
 	return closeErr
 }
 
-// setupLogging tees log output to both stdout and a log file. The file path can
-// be overridden with FUENTE_LOG_FILE; it defaults to "fuente.log" in the
-// working directory. Returns the file so the caller can close it on shutdown.
+// setupLogging configures slog to tee output to both stdout and a log file.
+// The file path can be overridden with FUENTE_LOG_FILE; it defaults to
+// "fuente.log" in the working directory. Returns the file so the caller can
+// close it on shutdown.
 func setupLogging() (io.Closer, error) {
 	path := os.Getenv("FUENTE_LOG_FILE")
 	if path == "" {
@@ -44,47 +44,46 @@ func setupLogging() (io.Closer, error) {
 	}
 
 	buffered := &bufferedLogFile{Writer: bufio.NewWriter(file), file: file}
-	log.SetOutput(io.MultiWriter(os.Stdout, buffered))
-	log.Printf("📝 Logging to stdout and %s\n", path)
+	w := io.MultiWriter(os.Stdout, buffered)
+	slog.SetDefault(slog.New(slog.NewTextHandler(w, nil)))
+	slog.Info("logging to stdout and file", slog.String("path", path))
 	return buffered, nil
 }
 
 func main() {
 	logFile, err := setupLogging()
 	if err != nil {
-		// Keep the server running even if file logging can't be enabled (e.g. read-only FS).
-		log.SetOutput(os.Stdout)
-		log.Printf("⚠️ Failed to open log file; continuing with stdout only: %v\n", err)
+		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, nil)))
+		slog.Warn("failed to open log file; continuing with stdout only", slog.Any("error", err))
 	} else {
 		defer func() {
 			if err := logFile.Close(); err != nil {
-				log.Printf("❌ Failed to close log file: %v\n", err)
+				slog.Error("failed to close log file", slog.Any("error", err))
 			}
 		}()
 	}
-	slog.SetDefault(slog.New(slog.NewTextHandler(log.Writer(), nil)))
 
 	database, err := db.SetupDatabase()
 	if err != nil {
-		log.Fatalf("❌ Failed to set up database: %v", err)
+		slog.Error("failed to set up database", slog.Any("error", err))
+		os.Exit(1)
 	}
 	defer func() {
 		if err := database.Close(); err != nil {
-			log.Printf("❌ Failed to close database: %v\n", err)
+			slog.Error("failed to close database", slog.Any("error", err))
 		}
 	}()
 
 	healthHandler := api.NewHealthHandler()
 
-	// Bind the endpoint route
 	http.HandleFunc("/api/v1/tracks/stream", healthHandler.StreamHealthData)
-
 	http.HandleFunc("/api/v1/tracks/ingest", healthHandler.HandleZipImport)
 
 	port := ":8080"
-	log.Printf("🚀 Fuente server starting on port %s...\n", port)
+	slog.Info("server starting", slog.String("port", port))
 
 	if err := http.ListenAndServe(port, nil); err != nil {
-		log.Fatalf("❌ Server failed to start: %v\n", err)
+		slog.Error("server failed to start", slog.Any("error", err))
+		os.Exit(1)
 	}
 }
