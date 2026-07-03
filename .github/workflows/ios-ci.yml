@@ -118,3 +118,6 @@ jobs:
           name: test-results
           path: TestResults.xcresult
           if-no-files-found: ignore
+          # xcresult bundles can be large; 14 days is sufficient for post-run
+          # debugging before the artifact is no longer needed.
+          retention-days: 14

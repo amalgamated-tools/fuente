@@ -47,8 +47,7 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      - name: Build
-        run: go build ./cmd/server
-
       - name: Test
+        # go test ./... compiles all packages (including cmd/server) before
+        # running tests, so a separate build step is redundant.
         run: go test -race ./...
