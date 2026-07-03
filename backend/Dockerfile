@@ -12,7 +12,6 @@ RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 
 COPY --from=backend /app/fuente .
-COPY --from=backend /app/db/migrations/ ./db/migrations/
 
 RUN mkdir -p /data
 

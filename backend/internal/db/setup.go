@@ -55,8 +55,14 @@ func setupPostgres(databaseURL string) (*DB, error) {
 func setupSQLite() (*DB, error) {
 	dbFilePath := resolveSQLitePath()
 	tempFallback := filepath.Join(os.TempDir(), "fuente", "fuente.db")
-	if dbFilePath == tempFallback && !isWritableDir(os.TempDir()) {
-		return nil, fmt.Errorf("no writable SQLite database location found (temp dir %q is not writable); set DATABASE_PATH or configure DATABASE_URL for Postgres", os.TempDir())
+	if dbFilePath == tempFallback {
+		fuenteDir := filepath.Dir(tempFallback)
+		if err := os.MkdirAll(fuenteDir, 0o755); err != nil {
+			return nil, fmt.Errorf("no writable SQLite database location found (cannot create %q): %w; set DATABASE_PATH or configure DATABASE_URL for Postgres", fuenteDir, err)
+		}
+		if !isWritableDir(fuenteDir) {
+			return nil, fmt.Errorf("no writable SQLite database location found (%q is not writable); set DATABASE_PATH or configure DATABASE_URL for Postgres", fuenteDir)
+		}
 	}
 	slog.Debug("Using SQLite database", slog.String("path", dbFilePath))
 	// Ensure parent directory exists
