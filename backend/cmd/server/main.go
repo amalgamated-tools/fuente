@@ -79,7 +79,11 @@ func main() {
 	http.HandleFunc("/api/v1/tracks/stream", healthHandler.StreamHealthData)
 	http.HandleFunc("/api/v1/tracks/ingest", healthHandler.HandleZipImport)
 
-	port := ":8080"
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	port = ":" + port
 	slog.Info("server starting", slog.String("port", port))
 
 	if err := http.ListenAndServe(port, nil); err != nil {
