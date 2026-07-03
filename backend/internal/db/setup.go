@@ -265,10 +265,8 @@ func splitStatements(sql string) []string {
 	var current strings.Builder
 	inString := false
 	var stringChar rune
-	inCreateStatement := false
-	inTriggerStatement := false
+	inTriggerBody := false
 	triggerBodyDepth := 0
-	triggerBodyClosed := false
 	var i int
 	runes := []rune(sql)
 
@@ -288,26 +286,17 @@ func splitStatements(sql string) []string {
 			word := strings.ToUpper(string(runes[start:i]))
 			current.WriteString(string(runes[start:i]))
 
-			if !inTriggerStatement {
-				if word == "CREATE" {
-					inCreateStatement = true
-				} else if inCreateStatement && word == "TRIGGER" {
-					inTriggerStatement = true
-					triggerBodyDepth = 0
-					triggerBodyClosed = false
-				}
-			}
-
-			if inTriggerStatement {
+			if !inTriggerBody && word == "BEGIN" {
+				inTriggerBody = true
+				triggerBodyDepth = 1
+			} else if inTriggerBody {
 				switch word {
 				case "BEGIN":
 					triggerBodyDepth++
 				case "END":
-					if triggerBodyDepth > 0 {
-						triggerBodyDepth--
-					}
+					triggerBodyDepth--
 					if triggerBodyDepth == 0 {
-						triggerBodyClosed = true
+						inTriggerBody = false
 					}
 				}
 			}
@@ -315,7 +304,6 @@ func splitStatements(sql string) []string {
 			continue
 		} else if inString && char == stringChar {
 			if i+1 < len(runes) && runes[i+1] == stringChar {
-				// Escaped quote
 				current.WriteRune(char)
 				current.WriteRune(char)
 				i++
@@ -324,15 +312,11 @@ func splitStatements(sql string) []string {
 				current.WriteRune(char)
 			}
 		} else if !inString && char == ';' {
-			if inTriggerStatement && !triggerBodyClosed {
+			if inTriggerBody {
 				current.WriteRune(char)
 			} else {
 				statements = append(statements, current.String())
 				current.Reset()
-				inCreateStatement = false
-				inTriggerStatement = false
-				triggerBodyDepth = 0
-				triggerBodyClosed = false
 			}
 		} else {
 			current.WriteRune(char)
@@ -404,7 +388,7 @@ func resolveSQLitePath() string {
 		return p
 	}
 
-	if info, err := os.Stat("/data"); err == nil && info.IsDir() {
+	if isWritableDir("/data") {
 		return "/data/fuente.db"
 	}
 
@@ -414,4 +398,19 @@ func resolveSQLitePath() string {
 	}
 
 	return filepath.Join(os.TempDir(), "fuente", "fuente.db")
+}
+
+func isWritableDir(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	f, err := os.CreateTemp(path, ".fuente-probe-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return true
 }

@@ -142,6 +142,14 @@ CREATE INDEX IF NOT EXISTS goqite_queue_priority_created_idx ON goqite (queue, p
 				"\n\nCREATE INDEX IF NOT EXISTS goqite_queue_priority_created_idx ON goqite (queue, priority DESC, created)",
 			},
 		},
+		{
+			name:  "postgres trigger without BEGIN END",
+			input: `CREATE TRIGGER notify_insert AFTER INSERT ON events EXECUTE FUNCTION notify_event(); CREATE INDEX idx_events_ts ON events (ts);`,
+			expected: []string{
+				"CREATE TRIGGER notify_insert AFTER INSERT ON events EXECUTE FUNCTION notify_event()",
+				" CREATE INDEX idx_events_ts ON events (ts)",
+			},
+		},
 	}
 
 	for _, tt := range tests {
