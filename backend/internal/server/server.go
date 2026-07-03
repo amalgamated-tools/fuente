@@ -82,7 +82,7 @@ func (s *Server) Run(ctx context.Context) error {
 	defer span.End()
 	slog.DebugContext(newctx, "Running server", slog.String("address", s.Address))
 	ctx, cancel := context.WithCancel(newctx)
-
+	defer cancel()
 	chain := alice.New(
 		middleware.RequestIDHandler,
 		otel.TraceMiddleware,

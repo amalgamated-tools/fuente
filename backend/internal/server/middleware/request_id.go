@@ -3,6 +3,8 @@ package middleware
 import (
 	"context"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -23,8 +25,9 @@ func RequestIDHandler(next http.Handler) http.Handler {
 			if newID, err := uuid.NewRandom(); err == nil {
 				id = newID.String()
 			} else {
-				id = "none"
+				id = "req-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 			}
+
 		}
 
 		r = r.WithContext(WithRequestID(r.Context(), id))

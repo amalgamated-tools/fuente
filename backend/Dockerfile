@@ -4,7 +4,7 @@ WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN go build -ldflags "-X main.version=${VERSION}" -o fuente ./cmd/server
+RUN go build -ldflags "-X github.com/amalgamated-tools/fuente/cmd/server.version=${VERSION}" -o fuente ./cmd/server
 
 # Final image
 FROM alpine:3.21
