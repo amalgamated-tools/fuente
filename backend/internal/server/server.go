@@ -123,7 +123,7 @@ func (s *Server) Run(ctx context.Context) error {
 }
 
 func (s *Server) shutdown(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(context.Background(), ShutdownGracePeriod)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ShutdownGracePeriod)
 	defer cancel()
 
 	for _, fn := range s.shutdownFuncs {
