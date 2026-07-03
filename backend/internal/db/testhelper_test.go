@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"testing"
 )
@@ -33,7 +34,7 @@ func newTestDB(t *testing.T) *DB {
 
 	d := &DB{DB: sqlDB, Dialect: DialectSQLite}
 
-	if err := runMigrations(d); err != nil {
+	if err := runMigrations(context.Background(), d); err != nil {
 		_ = sqlDB.Close()
 		t.Fatalf("newTestDB: migrations: %v", err)
 	}

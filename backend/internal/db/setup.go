@@ -15,17 +15,17 @@ import (
 	dbmigrations "github.com/amalgamated-tools/fuente/db"
 )
 
-func SetupDatabase() (*DB, error) {
+func SetupDatabase(ctx context.Context) (*DB, error) {
 	slog.Debug("Setting up database")
 
 	databaseURL := os.Getenv("DATABASE_URL")
 	if isPostgresURL(databaseURL) {
-		return setupPostgres(databaseURL)
+		return setupPostgres(ctx, databaseURL)
 	}
 	if databaseURL != "" {
 		return nil, fmt.Errorf("unsupported DATABASE_URL scheme; expected postgres:// or postgresql://")
 	}
-	return setupSQLite()
+	return setupSQLite(ctx)
 }
 
 func isPostgresURL(url string) bool {
@@ -43,7 +43,7 @@ func redactDatabaseURL(raw string) string {
 	return u.Redacted()
 }
 
-func setupPostgres(databaseURL string) (*DB, error) {
+func setupPostgres(ctx context.Context, databaseURL string) (*DB, error) {
 	slog.Debug("Opening PostgreSQL database")
 	sqlDB, err := sql.Open("pgx", databaseURL)
 	if err != nil {
@@ -59,7 +59,7 @@ func setupPostgres(databaseURL string) (*DB, error) {
 
 	d := &DB{DB: sqlDB, Dialect: DialectPostgres}
 
-	if err := runMigrations(d); err != nil {
+	if err := runMigrations(ctx, d); err != nil {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("failed to run migrations on postgres: %w", err)
 	}
@@ -68,7 +68,7 @@ func setupPostgres(databaseURL string) (*DB, error) {
 	return d, nil
 }
 
-func setupSQLite() (*DB, error) {
+func setupSQLite(ctx context.Context) (*DB, error) {
 	dbFilePath := resolveSQLitePath()
 	tempFallback := filepath.Join(os.TempDir(), "fuente", "fuente.db")
 	if dbFilePath == tempFallback {
@@ -126,7 +126,7 @@ func setupSQLite() (*DB, error) {
 	d := &DB{DB: sqlDB, Dialect: DialectSQLite}
 
 	// Run migrations
-	if err := runMigrations(d); err != nil {
+	if err := runMigrations(ctx, d); err != nil {
 		slog.Error("Failed to run migrations", slog.String("path", dbFilePath), slog.Any("error", err))
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("failed to run migrations on database at %s: %w", dbFilePath, err)
@@ -139,15 +139,14 @@ func setupSQLite() (*DB, error) {
 // RunMigrations runs all pending database migrations on the given connection.
 // It is exported so that packages outside db (e.g. handler tests) can set up
 // a fully-migrated in-memory database without duplicating the schema inline.
-func RunMigrations(sqlDB *sql.DB, dialect Dialect) error {
+func RunMigrations(ctx context.Context, sqlDB *sql.DB, dialect Dialect) error {
 	d := &DB{DB: sqlDB, Dialect: dialect}
-	return runMigrations(d)
+	return runMigrations(ctx, d)
 }
 
 // runMigrations reads and executes all SQL migration files
 // Supports dbmate format with '-- migrate:up' and '-- migrate:down' markers
-func runMigrations(d *DB) error {
-	ctx := context.Background()
+func runMigrations(ctx context.Context, d *DB) error {
 
 	// Create migrations table if it doesn't exist
 	if _, err := d.ExecContext(ctx, `

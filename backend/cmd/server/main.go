@@ -48,7 +48,7 @@ func realMain(ctx context.Context) error {
 		*port = parsed
 	}
 
-	database, err := db.SetupDatabase()
+	database, err := db.SetupDatabase(ctx)
 	if err != nil {
 		slog.ErrorContext(ctx, "failed to setup database", slog.Any("error", err))
 		return fmt.Errorf("failed to setup database: %w", err)

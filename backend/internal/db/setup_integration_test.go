@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,9 +68,9 @@ func TestSetupDatabase_SelectsSQLiteByDefault(t *testing.T) {
 	dbPath := filepath.Join(tmpDir, "test.db")
 	t.Setenv("DATABASE_PATH", dbPath)
 
-	db, err := SetupDatabase()
+	db, err := SetupDatabase(context.Background())
 	if err != nil {
-		t.Fatalf("SetupDatabase() error: %v", err)
+		t.Fatalf("SetupDatabase(context.Background()) error: %v", err)
 	}
 	defer db.Close()
 
@@ -88,9 +89,9 @@ func TestSetupDatabase_RunsMigrations(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
 	t.Setenv("DATABASE_PATH", dbPath)
 
-	db, err := SetupDatabase()
+	db, err := SetupDatabase(context.Background())
 	if err != nil {
-		t.Fatalf("SetupDatabase() error: %v", err)
+		t.Fatalf("SetupDatabase(context.Background()) error: %v", err)
 	}
 	defer db.Close()
 
@@ -112,9 +113,9 @@ func TestSetupDatabase_IdempotentMigrations(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
 	t.Setenv("DATABASE_PATH", dbPath)
 
-	db1, err := SetupDatabase()
+	db1, err := SetupDatabase(context.Background())
 	if err != nil {
-		t.Fatalf("first SetupDatabase() error: %v", err)
+		t.Fatalf("first SetupDatabase(context.Background()) error: %v", err)
 	}
 
 	var count1 int
@@ -124,9 +125,9 @@ func TestSetupDatabase_IdempotentMigrations(t *testing.T) {
 	db1.Close()
 
 	// Run setup again on the same database file
-	db2, err := SetupDatabase()
+	db2, err := SetupDatabase(context.Background())
 	if err != nil {
-		t.Fatalf("second SetupDatabase() error: %v", err)
+		t.Fatalf("second SetupDatabase(context.Background()) error: %v", err)
 	}
 	defer db2.Close()
 
