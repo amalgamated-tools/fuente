@@ -394,7 +394,10 @@ func resolveSQLitePath() string {
 
 	cacheDir, err := os.UserCacheDir()
 	if err == nil {
-		return filepath.Join(cacheDir, "fuente", "fuente.db")
+		cachePath := filepath.Join(cacheDir, "fuente")
+		if err := os.MkdirAll(cachePath, 0o755); err == nil && isWritableDir(cachePath) {
+			return filepath.Join(cachePath, "fuente.db")
+		}
 	}
 
 	return filepath.Join(os.TempDir(), "fuente", "fuente.db")
