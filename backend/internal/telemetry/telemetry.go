@@ -132,7 +132,7 @@ func Send(version string) {
 		return
 	}
 
-	err = os.WriteFile(installIDPath, []byte(id), 0o644)
+	err = os.WriteFile(installIDPath, []byte(id), 0o600)
 	if err != nil {
 		slog.Error("Failed to write install ID", slog.Any("error", err))
 		return
