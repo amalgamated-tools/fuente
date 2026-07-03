@@ -55,6 +55,8 @@ backend/fuente-server
 # Go test coverage and profiles
 *.out
 *.prof
+# Runtime log files
+*.log
 # air live-reload build output
 backend/tmp/
 # graphify generated knowledge graph (regenerate with /graphify)

@@ -1,13 +1,66 @@
 package main
 
 import (
+	"bufio"
+	"io"
 	"log"
 	"net/http"
+	"os"
 
 	"github.com/amalgamated-tools/fuente/internal/api"
 )
 
+// bufferedLogFile wraps a log file in a buffered writer so that the many
+// per-record log lines emitted during ingest don't each trigger a
+// synchronous write syscall. Flush on Close so buffered output isn't lost.
+type bufferedLogFile struct {
+	*bufio.Writer
+	file *os.File
+}
+
+func (b *bufferedLogFile) Close() error {
+	flushErr := b.Flush()
+	closeErr := b.file.Close()
+	if flushErr != nil {
+		return flushErr
+	}
+	return closeErr
+}
+
+// setupLogging tees log output to both stdout and a log file. The file path can
+// be overridden with FUENTE_LOG_FILE; it defaults to "fuente.log" in the
+// working directory. Returns the file so the caller can close it on shutdown.
+func setupLogging() (io.Closer, error) {
+	path := os.Getenv("FUENTE_LOG_FILE")
+	if path == "" {
+		path = "fuente.log"
+	}
+
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return nil, err
+	}
+
+	buffered := &bufferedLogFile{Writer: bufio.NewWriter(file), file: file}
+	log.SetOutput(io.MultiWriter(os.Stdout, buffered))
+	log.Printf("📝 Logging to stdout and %s\n", path)
+	return buffered, nil
+}
+
 func main() {
+	logFile, err := setupLogging()
+	if err != nil {
+		// Keep the server running even if file logging can't be enabled (e.g. read-only FS).
+		log.SetOutput(os.Stdout)
+		log.Printf("⚠️ Failed to open log file; continuing with stdout only: %v\n", err)
+	} else {
+		defer func() {
+			if err := logFile.Close(); err != nil {
+				log.Printf("❌ Failed to close log file: %v\n", err)
+			}
+		}()
+	}
+
 	healthHandler := api.NewHealthHandler()
 
 	// Bind the endpoint route

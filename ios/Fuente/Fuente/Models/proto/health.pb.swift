@@ -20,34 +20,225 @@ fileprivate nonisolated struct _GeneratedWithProtocGenSwiftVersion: SwiftProtobu
   typealias Version = _2
 }
 
-nonisolated struct Health_HealthRecord: Sendable {
+nonisolated struct Health_HealthRecord: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  var type: String = String()
+  var type: String {
+    get {_storage._type}
+    set {_uniqueStorage()._type = newValue}
+  }
 
-  var value: Double = 0
+  var value: Double {
+    get {_storage._value}
+    set {_uniqueStorage()._value = newValue}
+  }
 
-  var unit: String = String()
+  var unit: String {
+    get {_storage._unit}
+    set {_uniqueStorage()._unit = newValue}
+  }
 
+  /// Kept as the sample's end date for backwards compatibility; prefer
+  /// start_date / end_date below, which preserve the full sample interval.
   var timestamp: SwiftProtobuf.Google_Protobuf_Timestamp {
-    get {_timestamp ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
-    set {_timestamp = newValue}
+    get {_storage._timestamp ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_uniqueStorage()._timestamp = newValue}
   }
   /// Returns true if `timestamp` has been explicitly set.
-  var hasTimestamp: Bool {self._timestamp != nil}
+  var hasTimestamp: Bool {_storage._timestamp != nil}
   /// Clears the value of `timestamp`. Subsequent reads from it will return its default value.
-  mutating func clearTimestamp() {self._timestamp = nil}
+  mutating func clearTimestamp() {_uniqueStorage()._timestamp = nil}
 
   /// Stable HealthKit sample UUID, used as the dedupe key on ingest.
-  var uuid: String = String()
+  var uuid: String {
+    get {_storage._uuid}
+    set {_uniqueStorage()._uuid = newValue}
+  }
+
+  /// Full sample interval. For instantaneous readings start == end; for
+  /// interval samples (sleep, energy burned, workouts) this preserves duration
+  /// that a single timestamp would otherwise drop.
+  var startDate: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_storage._startDate ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_uniqueStorage()._startDate = newValue}
+  }
+  /// Returns true if `startDate` has been explicitly set.
+  var hasStartDate: Bool {_storage._startDate != nil}
+  /// Clears the value of `startDate`. Subsequent reads from it will return its default value.
+  mutating func clearStartDate() {_uniqueStorage()._startDate = nil}
+
+  var endDate: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_storage._endDate ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_uniqueStorage()._endDate = newValue}
+  }
+  /// Returns true if `endDate` has been explicitly set.
+  var hasEndDate: Bool {_storage._endDate != nil}
+  /// Clears the value of `endDate`. Subsequent reads from it will return its default value.
+  mutating func clearEndDate() {_uniqueStorage()._endDate = nil}
+
+  /// Provenance: which app/source and (optionally) hardware device produced the
+  /// sample.
+  var sourceRevision: Health_SourceRevision {
+    get {_storage._sourceRevision ?? Health_SourceRevision()}
+    set {_uniqueStorage()._sourceRevision = newValue}
+  }
+  /// Returns true if `sourceRevision` has been explicitly set.
+  var hasSourceRevision: Bool {_storage._sourceRevision != nil}
+  /// Clears the value of `sourceRevision`. Subsequent reads from it will return its default value.
+  mutating func clearSourceRevision() {_uniqueStorage()._sourceRevision = nil}
+
+  var device: Health_Device {
+    get {_storage._device ?? Health_Device()}
+    set {_uniqueStorage()._device = newValue}
+  }
+  /// Returns true if `device` has been explicitly set.
+  var hasDevice: Bool {_storage._device != nil}
+  /// Clears the value of `device`. Subsequent reads from it will return its default value.
+  mutating func clearDevice() {_uniqueStorage()._device = nil}
+
+  /// Arbitrary HealthKit metadata (e.g. HKWasUserEntered,
+  /// HKMetadataKeyHeartRateMotionContext, HKMetadataKeyTimeZone). Values are
+  /// stringified since HealthKit metadata is heterogeneous.
+  var metadata: Dictionary<String,String> {
+    get {_storage._metadata}
+    set {_uniqueStorage()._metadata = newValue}
+  }
+
+  /// Number of raw readings an aggregated HKQuantitySample represents.
+  var count: Int64 {
+    get {_storage._count}
+    set {_uniqueStorage()._count = newValue}
+  }
+
+  /// Populated only for workout samples (HKWorkout).
+  var workout: Health_Workout {
+    get {_storage._workout ?? Health_Workout()}
+    set {_uniqueStorage()._workout = newValue}
+  }
+  /// Returns true if `workout` has been explicitly set.
+  var hasWorkout: Bool {_storage._workout != nil}
+  /// Clears the value of `workout`. Subsequent reads from it will return its default value.
+  mutating func clearWorkout() {_uniqueStorage()._workout = nil}
 
   var unknownFields = SwiftProtobuf.UnknownStorage()
 
   init() {}
 
-  fileprivate var _timestamp: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// Mirrors HKSourceRevision: the originating app/source and its versions.
+nonisolated struct Health_SourceRevision: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  var name: String = String()
+
+  var bundleIdentifier: String = String()
+
+  var version: String = String()
+
+  var operatingSystemVersion: String = String()
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  init() {}
+}
+
+/// Mirrors HKDevice: the hardware that generated the sample.
+nonisolated struct Health_Device: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  var name: String = String()
+
+  var manufacturer: String = String()
+
+  var model: String = String()
+
+  var hardwareVersion: String = String()
+
+  var firmwareVersion: String = String()
+
+  var softwareVersion: String = String()
+
+  var localIdentifier: String = String()
+
+  var udiDeviceIdentifier: String = String()
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  init() {}
+}
+
+/// Mirrors HKWorkout plus its aggregate statistics.
+nonisolated struct Health_Workout: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// HKWorkoutActivityType raw value.
+  var activityType: UInt64 = 0
+
+  /// Total workout duration in seconds.
+  var duration: Double = 0
+
+  /// Aggregate quantities, in HealthKit's canonical units.
+  var totalEnergyBurned: Double = 0
+
+  /// meters
+  var totalDistance: Double = 0
+
+  /// count
+  var totalFlightsClimbed: Double = 0
+
+  /// count
+  var totalSwimmingStrokeCount: Double = 0
+
+  var events: [Health_WorkoutEvent] = []
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  init() {}
+}
+
+/// Mirrors HKWorkoutEvent (pauses, laps, segments, etc.).
+nonisolated struct Health_WorkoutEvent: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// HKWorkoutEventType raw value.
+  var type: Int64 = 0
+
+  var startDate: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_startDate ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_startDate = newValue}
+  }
+  /// Returns true if `startDate` has been explicitly set.
+  var hasStartDate: Bool {self._startDate != nil}
+  /// Clears the value of `startDate`. Subsequent reads from it will return its default value.
+  mutating func clearStartDate() {self._startDate = nil}
+
+  var endDate: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_endDate ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_endDate = newValue}
+  }
+  /// Returns true if `endDate` has been explicitly set.
+  var hasEndDate: Bool {self._endDate != nil}
+  /// Clears the value of `endDate`. Subsequent reads from it will return its default value.
+  mutating func clearEndDate() {self._endDate = nil}
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  init() {}
+
+  fileprivate var _startDate: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+  fileprivate var _endDate: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 }
 
 nonisolated struct Health_HealthExportPayload: Sendable {
@@ -70,7 +261,154 @@ fileprivate nonisolated let _protobuf_package = "health"
 
 nonisolated extension Health_HealthRecord: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".HealthRecord"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{1}value\0\u{1}unit\0\u{1}timestamp\0\u{1}uuid\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{1}value\0\u{1}unit\0\u{1}timestamp\0\u{1}uuid\0\u{3}start_date\0\u{3}end_date\0\u{3}source_revision\0\u{1}device\0\u{1}metadata\0\u{1}count\0\u{1}workout\0")
+
+  fileprivate class _StorageClass {
+    var _type: String = String()
+    var _value: Double = 0
+    var _unit: String = String()
+    var _timestamp: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+    var _uuid: String = String()
+    var _startDate: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+    var _endDate: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+    var _sourceRevision: Health_SourceRevision? = nil
+    var _device: Health_Device? = nil
+    var _metadata: Dictionary<String,String> = [:]
+    var _count: Int64 = 0
+    var _workout: Health_Workout? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _type = source._type
+      _value = source._value
+      _unit = source._unit
+      _timestamp = source._timestamp
+      _uuid = source._uuid
+      _startDate = source._startDate
+      _endDate = source._endDate
+      _sourceRevision = source._sourceRevision
+      _device = source._device
+      _metadata = source._metadata
+      _count = source._count
+      _workout = source._workout
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._type) }()
+        case 2: try { try decoder.decodeSingularDoubleField(value: &_storage._value) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._unit) }()
+        case 4: try { try decoder.decodeSingularMessageField(value: &_storage._timestamp) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._uuid) }()
+        case 6: try { try decoder.decodeSingularMessageField(value: &_storage._startDate) }()
+        case 7: try { try decoder.decodeSingularMessageField(value: &_storage._endDate) }()
+        case 8: try { try decoder.decodeSingularMessageField(value: &_storage._sourceRevision) }()
+        case 9: try { try decoder.decodeSingularMessageField(value: &_storage._device) }()
+        case 10: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &_storage._metadata) }()
+        case 11: try { try decoder.decodeSingularInt64Field(value: &_storage._count) }()
+        case 12: try { try decoder.decodeSingularMessageField(value: &_storage._workout) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._type.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._type, fieldNumber: 1)
+      }
+      if _storage._value.bitPattern != 0 {
+        try visitor.visitSingularDoubleField(value: _storage._value, fieldNumber: 2)
+      }
+      if !_storage._unit.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._unit, fieldNumber: 3)
+      }
+      try { if let v = _storage._timestamp {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+      } }()
+      if !_storage._uuid.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._uuid, fieldNumber: 5)
+      }
+      try { if let v = _storage._startDate {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+      } }()
+      try { if let v = _storage._endDate {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
+      } }()
+      try { if let v = _storage._sourceRevision {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
+      } }()
+      try { if let v = _storage._device {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
+      } }()
+      if !_storage._metadata.isEmpty {
+        try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: _storage._metadata, fieldNumber: 10)
+      }
+      if _storage._count != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._count, fieldNumber: 11)
+      }
+      try { if let v = _storage._workout {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
+      } }()
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Health_HealthRecord, rhs: Health_HealthRecord) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._type != rhs_storage._type {return false}
+        if _storage._value != rhs_storage._value {return false}
+        if _storage._unit != rhs_storage._unit {return false}
+        if _storage._timestamp != rhs_storage._timestamp {return false}
+        if _storage._uuid != rhs_storage._uuid {return false}
+        if _storage._startDate != rhs_storage._startDate {return false}
+        if _storage._endDate != rhs_storage._endDate {return false}
+        if _storage._sourceRevision != rhs_storage._sourceRevision {return false}
+        if _storage._device != rhs_storage._device {return false}
+        if _storage._metadata != rhs_storage._metadata {return false}
+        if _storage._count != rhs_storage._count {return false}
+        if _storage._workout != rhs_storage._workout {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Health_SourceRevision: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".SourceRevision"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{3}bundle_identifier\0\u{1}version\0\u{3}operating_system_version\0")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -78,11 +416,179 @@ nonisolated extension Health_HealthRecord: SwiftProtobuf.Message, SwiftProtobuf.
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.type) }()
-      case 2: try { try decoder.decodeSingularDoubleField(value: &self.value) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.unit) }()
-      case 4: try { try decoder.decodeSingularMessageField(value: &self._timestamp) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.uuid) }()
+      case 1: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.bundleIdentifier) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.version) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.operatingSystemVersion) }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 1)
+    }
+    if !self.bundleIdentifier.isEmpty {
+      try visitor.visitSingularStringField(value: self.bundleIdentifier, fieldNumber: 2)
+    }
+    if !self.version.isEmpty {
+      try visitor.visitSingularStringField(value: self.version, fieldNumber: 3)
+    }
+    if !self.operatingSystemVersion.isEmpty {
+      try visitor.visitSingularStringField(value: self.operatingSystemVersion, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Health_SourceRevision, rhs: Health_SourceRevision) -> Bool {
+    if lhs.name != rhs.name {return false}
+    if lhs.bundleIdentifier != rhs.bundleIdentifier {return false}
+    if lhs.version != rhs.version {return false}
+    if lhs.operatingSystemVersion != rhs.operatingSystemVersion {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Health_Device: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".Device"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}manufacturer\0\u{1}model\0\u{3}hardware_version\0\u{3}firmware_version\0\u{3}software_version\0\u{3}local_identifier\0\u{3}udi_device_identifier\0")
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.manufacturer) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.model) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.hardwareVersion) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.firmwareVersion) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.softwareVersion) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.localIdentifier) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.udiDeviceIdentifier) }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 1)
+    }
+    if !self.manufacturer.isEmpty {
+      try visitor.visitSingularStringField(value: self.manufacturer, fieldNumber: 2)
+    }
+    if !self.model.isEmpty {
+      try visitor.visitSingularStringField(value: self.model, fieldNumber: 3)
+    }
+    if !self.hardwareVersion.isEmpty {
+      try visitor.visitSingularStringField(value: self.hardwareVersion, fieldNumber: 4)
+    }
+    if !self.firmwareVersion.isEmpty {
+      try visitor.visitSingularStringField(value: self.firmwareVersion, fieldNumber: 5)
+    }
+    if !self.softwareVersion.isEmpty {
+      try visitor.visitSingularStringField(value: self.softwareVersion, fieldNumber: 6)
+    }
+    if !self.localIdentifier.isEmpty {
+      try visitor.visitSingularStringField(value: self.localIdentifier, fieldNumber: 7)
+    }
+    if !self.udiDeviceIdentifier.isEmpty {
+      try visitor.visitSingularStringField(value: self.udiDeviceIdentifier, fieldNumber: 8)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Health_Device, rhs: Health_Device) -> Bool {
+    if lhs.name != rhs.name {return false}
+    if lhs.manufacturer != rhs.manufacturer {return false}
+    if lhs.model != rhs.model {return false}
+    if lhs.hardwareVersion != rhs.hardwareVersion {return false}
+    if lhs.firmwareVersion != rhs.firmwareVersion {return false}
+    if lhs.softwareVersion != rhs.softwareVersion {return false}
+    if lhs.localIdentifier != rhs.localIdentifier {return false}
+    if lhs.udiDeviceIdentifier != rhs.udiDeviceIdentifier {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Health_Workout: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".Workout"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}activity_type\0\u{1}duration\0\u{3}total_energy_burned\0\u{3}total_distance\0\u{3}total_flights_climbed\0\u{3}total_swimming_stroke_count\0\u{1}events\0")
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.activityType) }()
+      case 2: try { try decoder.decodeSingularDoubleField(value: &self.duration) }()
+      case 3: try { try decoder.decodeSingularDoubleField(value: &self.totalEnergyBurned) }()
+      case 4: try { try decoder.decodeSingularDoubleField(value: &self.totalDistance) }()
+      case 5: try { try decoder.decodeSingularDoubleField(value: &self.totalFlightsClimbed) }()
+      case 6: try { try decoder.decodeSingularDoubleField(value: &self.totalSwimmingStrokeCount) }()
+      case 7: try { try decoder.decodeRepeatedMessageField(value: &self.events) }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.activityType != 0 {
+      try visitor.visitSingularUInt64Field(value: self.activityType, fieldNumber: 1)
+    }
+    if self.duration.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.duration, fieldNumber: 2)
+    }
+    if self.totalEnergyBurned.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.totalEnergyBurned, fieldNumber: 3)
+    }
+    if self.totalDistance.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.totalDistance, fieldNumber: 4)
+    }
+    if self.totalFlightsClimbed.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.totalFlightsClimbed, fieldNumber: 5)
+    }
+    if self.totalSwimmingStrokeCount.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.totalSwimmingStrokeCount, fieldNumber: 6)
+    }
+    if !self.events.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.events, fieldNumber: 7)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Health_Workout, rhs: Health_Workout) -> Bool {
+    if lhs.activityType != rhs.activityType {return false}
+    if lhs.duration != rhs.duration {return false}
+    if lhs.totalEnergyBurned != rhs.totalEnergyBurned {return false}
+    if lhs.totalDistance != rhs.totalDistance {return false}
+    if lhs.totalFlightsClimbed != rhs.totalFlightsClimbed {return false}
+    if lhs.totalSwimmingStrokeCount != rhs.totalSwimmingStrokeCount {return false}
+    if lhs.events != rhs.events {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Health_WorkoutEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".WorkoutEvent"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{3}start_date\0\u{3}end_date\0")
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularInt64Field(value: &self.type) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._startDate) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._endDate) }()
       default: break
       }
     }
@@ -93,30 +599,22 @@ nonisolated extension Health_HealthRecord: SwiftProtobuf.Message, SwiftProtobuf.
     // allocates stack space for every if/case branch local when no optimizations
     // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
     // https://github.com/apple/swift-protobuf/issues/1182
-    if !self.type.isEmpty {
-      try visitor.visitSingularStringField(value: self.type, fieldNumber: 1)
+    if self.type != 0 {
+      try visitor.visitSingularInt64Field(value: self.type, fieldNumber: 1)
     }
-    if self.value.bitPattern != 0 {
-      try visitor.visitSingularDoubleField(value: self.value, fieldNumber: 2)
-    }
-    if !self.unit.isEmpty {
-      try visitor.visitSingularStringField(value: self.unit, fieldNumber: 3)
-    }
-    try { if let v = self._timestamp {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    try { if let v = self._startDate {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
     } }()
-    if !self.uuid.isEmpty {
-      try visitor.visitSingularStringField(value: self.uuid, fieldNumber: 5)
-    }
+    try { if let v = self._endDate {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
-  static func ==(lhs: Health_HealthRecord, rhs: Health_HealthRecord) -> Bool {
+  static func ==(lhs: Health_WorkoutEvent, rhs: Health_WorkoutEvent) -> Bool {
     if lhs.type != rhs.type {return false}
-    if lhs.value != rhs.value {return false}
-    if lhs.unit != rhs.unit {return false}
-    if lhs._timestamp != rhs._timestamp {return false}
-    if lhs.uuid != rhs.uuid {return false}
+    if lhs._startDate != rhs._startDate {return false}
+    if lhs._endDate != rhs._endDate {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

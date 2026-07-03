@@ -4,9 +4,11 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"sort"
 
 	"github.com/amalgamated-tools/fuente/internal/pb"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // HealthHandler handles incoming HealthKit telemetry data streams
@@ -69,19 +71,99 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 	log.Printf("🧹 Deduped payload: %d unique, %d duplicates skipped\n", len(deduped), skipped)
 
 	for i, record := range deduped {
-		log.Printf("   [%d] %s | Type: %s | Value: %.2f %s | Time: %s\n",
-			i+1,
-			record.GetUuid(),
-			record.GetType(),
-			record.GetValue(),
-			record.GetUnit(),
-			record.GetTimestamp().AsTime().Local().String(),
-		)
+		logRecord(i+1, record)
 	}
 
 	// 5. Respond with a 200 OK status
 	w.WriteHeader(http.StatusOK)
 	if _, err := w.Write([]byte("Payload ingested successfully")); err != nil {
 		log.Printf("❌ Failed to write response: %v\n", err)
+	}
+}
+
+// formatTimestamp renders a protobuf timestamp for logging, or "<unset>" if absent.
+func formatTimestamp(ts *timestamppb.Timestamp) string {
+	if ts == nil {
+		return "<unset>"
+	}
+	return ts.AsTime().Local().String()
+}
+
+// logRecord emits every field carried on a HealthRecord so the full wire
+// payload is visible during ingest. Optional sub-messages (source, device,
+// workout, metadata) are only printed when present.
+func logRecord(n int, record *pb.HealthRecord) {
+	const maxRecordsToLog = 50
+	if n > maxRecordsToLog {
+		if n == maxRecordsToLog+1 {
+			log.Printf("   ... skipping record logs after %d records\n", maxRecordsToLog)
+		}
+		return
+	}
+
+	tsStr := formatTimestamp(record.GetTimestamp())
+	startStr := formatTimestamp(record.GetStartDate())
+	endStr := formatTimestamp(record.GetEndDate())
+
+	log.Printf("   [%d] %s | Type: %s | Value: %.2f %s | Time: %s | Interval: %s → %s\n",
+		n,
+		record.GetUuid(),
+		record.GetType(),
+		record.GetValue(),
+		record.GetUnit(),
+		tsStr,
+		startStr,
+		endStr,
+	)
+	if c := record.GetCount(); c != 0 {
+		log.Printf("       #  Count: %d\n", c)
+	}
+	if src := record.GetSourceRevision(); src != nil {
+		log.Printf("       📱 Source: %s (%s) version=%s os=%s\n",
+			src.GetName(),
+			src.GetBundleIdentifier(),
+			src.GetVersion(),
+			src.GetOperatingSystemVersion(),
+		)
+	}
+	if dev := record.GetDevice(); dev != nil {
+		log.Printf("       ⌚️ Device: %s | manufacturer=%s model=%s hw=%s fw=%s sw=%s localID=%s udi=%s\n",
+			dev.GetName(),
+			dev.GetManufacturer(),
+			dev.GetModel(),
+			dev.GetHardwareVersion(),
+			dev.GetFirmwareVersion(),
+			dev.GetSoftwareVersion(),
+			dev.GetLocalIdentifier(),
+			dev.GetUdiDeviceIdentifier(),
+		)
+	}
+	if meta := record.GetMetadata(); len(meta) > 0 {
+		keys := make([]string, 0, len(meta))
+		for k := range meta {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			log.Printf("       🏷  Metadata: %s = %s\n", k, meta[k])
+		}
+	}
+	if w := record.GetWorkout(); w != nil {
+		log.Printf("       🏋️ Workout: activityType=%d duration=%.2fs energy=%.2fkcal distance=%.2fm flights=%.2f strokes=%.2f\n",
+			w.GetActivityType(),
+			w.GetDuration(),
+			w.GetTotalEnergyBurned(),
+			w.GetTotalDistance(),
+			w.GetTotalFlightsClimbed(),
+			w.GetTotalSwimmingStrokeCount(),
+		)
+		for j, ev := range w.GetEvents() {
+			log.Printf("          ↳ event[%d] type=%d %s → %s\n",
+				j+1,
+				ev.GetType(),
+				formatTimestamp(ev.GetStartDate()),
+				formatTimestamp(ev.GetEndDate()),
+			)
+		}
 	}
 }
