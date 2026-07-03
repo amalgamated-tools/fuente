@@ -1,7 +1,7 @@
 package server
 
 import (
-	"log"
+	"log/slog"
 	"net/http"
 
 	"github.com/amalgamated-tools/fuente/internal/ingest"
@@ -13,13 +13,15 @@ import (
 const MaxMemory = 32 << 20
 
 func (h *HealthHandler) HandleZipImport(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
 	// 1. Enforce POST method
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	log.Printf("📥 Received zip file import request from %s\n", r.RemoteAddr)
+	slog.InfoContext(ctx, "📥 Received zip file import request", slog.String("remote_addr", r.RemoteAddr))
 
 	// 2. Parse the multi-part form data with a strict memory limit
 	err := r.ParseMultipartForm(MaxMemory)
@@ -37,7 +39,7 @@ func (h *HealthHandler) HandleZipImport(w http.ResponseWriter, r *http.Request) 
 	}
 	defer func() {
 		if err := file.Close(); err != nil {
-			log.Printf("❌ Failed to close file: %v\n", err)
+			slog.ErrorContext(ctx, "❌ Failed to close uploaded file", slog.Any("error", err))
 		}
 	}()
 	contentType := header.Header.Get("Content-Type")
@@ -47,11 +49,11 @@ func (h *HealthHandler) HandleZipImport(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Invalid file format. Must be a .zip archive", http.StatusBadRequest)
 		return
 	}
-	log.Printf("✅ File format is valid: %s\n", contentType)
+	slog.InfoContext(ctx, "✅ File format is valid", slog.String("content_type", contentType))
 
 	// 5. Hand off the file header to your stream-processing engine
-	log.Printf("📦 Processing zip file: %s\n", header.Filename)
-	err = ingest.ProcessHealthZip(header)
+	slog.InfoContext(ctx, "📦 Processing zip file", slog.String("filename", header.Filename), slog.Int64("size_bytes", header.Size))
+	err = ingest.ProcessHealthZip(ctx, header)
 	if err != nil {
 		http.Error(w, "Failed to process health data: "+err.Error(), http.StatusInternalServerError)
 		return
@@ -61,6 +63,6 @@ func (h *HealthHandler) HandleZipImport(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	if _, err := w.Write([]byte(`{"status":"success","message":"Historical health data imported successfully"}`)); err != nil {
-		log.Printf("❌ Failed to write response: %v\n", err)
+		slog.ErrorContext(ctx, "❌ Failed to write response", slog.Any("error", err))
 	}
 }

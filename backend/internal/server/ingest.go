@@ -1,8 +1,9 @@
 package server
 
 import (
+	"context"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"sort"
 
@@ -19,24 +20,26 @@ func NewHealthHandler() *HealthHandler {
 }
 
 func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
 	// 1. Only allow POST requests
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	log.Println("📥 Incoming health data payload received from iPhone...")
+	slog.InfoContext(ctx, "📥 Incoming health data payload received from iPhone")
 
 	defer func() {
 		if err := r.Body.Close(); err != nil {
-			log.Printf("❌ Failed to close request body: %v\n", err)
+			slog.ErrorContext(ctx, "❌ Failed to close request body", slog.Any("error", err))
 		}
 	}()
 
 	// 2. Read the raw binary bytes from the request body
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		log.Printf("❌ Failed to read request body: %v\n", err)
+		slog.ErrorContext(ctx, "❌ Failed to read request body", slog.Any("error", err))
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
@@ -44,14 +47,14 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 	// 3. Unmarshal the binary bytes into your generated Protobuf struct
 	var payload pb.HealthExportPayload
 	if err := proto.Unmarshal(body, &payload); err != nil {
-		log.Printf("❌ Failed to unmarshal protobuf payload: %v\n", err)
+		slog.ErrorContext(ctx, "❌ Failed to unmarshal protobuf payload", slog.Any("error", err))
 		http.Error(w, "Bad request: invalid protobuf format", http.StatusBadRequest)
 		return
 	}
 
 	// 4. Deduplicate by HealthKit UUID and log for verification.
 	records := payload.GetRecords()
-	log.Printf("✅ Successfully parsed payload! Total records received: %d\n", len(records))
+	slog.InfoContext(ctx, "✅ Successfully parsed payload", slog.Int("records_total", len(records)))
 
 	seen := make(map[string]struct{}, len(records))
 	var deduped []*pb.HealthRecord
@@ -68,16 +71,16 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 		}
 		deduped = append(deduped, record)
 	}
-	log.Printf("🧹 Deduped payload: %d unique, %d duplicates skipped\n", len(deduped), skipped)
+	slog.InfoContext(ctx, "🧹 Deduped payload", slog.Int("records_unique", len(deduped)), slog.Int("duplicates_skipped", skipped))
 
 	for i, record := range deduped {
-		logRecord(i+1, record)
+		logRecord(ctx, i+1, record)
 	}
 
 	// 5. Respond with a 200 OK status
 	w.WriteHeader(http.StatusOK)
 	if _, err := w.Write([]byte("Payload ingested successfully")); err != nil {
-		log.Printf("❌ Failed to write response: %v\n", err)
+		slog.ErrorContext(ctx, "❌ Failed to write response", slog.Any("error", err))
 	}
 }
 
@@ -92,11 +95,11 @@ func formatTimestamp(ts *timestamppb.Timestamp) string {
 // logRecord emits every field carried on a HealthRecord so the full wire
 // payload is visible during ingest. Optional sub-messages (source, device,
 // workout, metadata) are only printed when present.
-func logRecord(n int, record *pb.HealthRecord) {
+func logRecord(ctx context.Context, n int, record *pb.HealthRecord) {
 	const maxRecordsToLog = 50
 	if n > maxRecordsToLog {
 		if n == maxRecordsToLog+1 {
-			log.Printf("   ... skipping record logs after %d records\n", maxRecordsToLog)
+			slog.InfoContext(ctx, "... skipping record logs", slog.Int("max_records_to_log", maxRecordsToLog))
 		}
 		return
 	}
@@ -105,37 +108,42 @@ func logRecord(n int, record *pb.HealthRecord) {
 	startStr := formatTimestamp(record.GetStartDate())
 	endStr := formatTimestamp(record.GetEndDate())
 
-	log.Printf("   [%d] %s | Type: %s | Value: %.2f %s | Time: %s | Interval: %s → %s\n",
-		n,
-		record.GetUuid(),
-		record.GetType(),
-		record.GetValue(),
-		record.GetUnit(),
-		tsStr,
-		startStr,
-		endStr,
+	slog.InfoContext(ctx,
+		"Health record",
+		slog.Int("index", n),
+		slog.String("uuid", record.GetUuid()),
+		slog.String("type", record.GetType()),
+		slog.Float64("value", record.GetValue()),
+		slog.String("unit", record.GetUnit()),
+		slog.String("timestamp", tsStr),
+		slog.String("start_date", startStr),
+		slog.String("end_date", endStr),
 	)
 	if c := record.GetCount(); c != 0 {
-		log.Printf("       #  Count: %d\n", c)
+		slog.InfoContext(ctx, "Health record count", slog.Int64("count", c), slog.String("uuid", record.GetUuid()))
 	}
 	if src := record.GetSourceRevision(); src != nil {
-		log.Printf("       📱 Source: %s (%s) version=%s os=%s\n",
-			src.GetName(),
-			src.GetBundleIdentifier(),
-			src.GetVersion(),
-			src.GetOperatingSystemVersion(),
+		slog.InfoContext(ctx,
+			"📱 Source revision",
+			slog.String("uuid", record.GetUuid()),
+			slog.String("name", src.GetName()),
+			slog.String("bundle_identifier", src.GetBundleIdentifier()),
+			slog.String("version", src.GetVersion()),
+			slog.String("operating_system_version", src.GetOperatingSystemVersion()),
 		)
 	}
 	if dev := record.GetDevice(); dev != nil {
-		log.Printf("       ⌚️ Device: %s | manufacturer=%s model=%s hw=%s fw=%s sw=%s localID=%s udi=%s\n",
-			dev.GetName(),
-			dev.GetManufacturer(),
-			dev.GetModel(),
-			dev.GetHardwareVersion(),
-			dev.GetFirmwareVersion(),
-			dev.GetSoftwareVersion(),
-			dev.GetLocalIdentifier(),
-			dev.GetUdiDeviceIdentifier(),
+		slog.InfoContext(ctx,
+			"⌚ Device",
+			slog.String("uuid", record.GetUuid()),
+			slog.String("name", dev.GetName()),
+			slog.String("manufacturer", dev.GetManufacturer()),
+			slog.String("model", dev.GetModel()),
+			slog.String("hardware_version", dev.GetHardwareVersion()),
+			slog.String("firmware_version", dev.GetFirmwareVersion()),
+			slog.String("software_version", dev.GetSoftwareVersion()),
+			slog.String("local_identifier", dev.GetLocalIdentifier()),
+			slog.String("udi_device_identifier", dev.GetUdiDeviceIdentifier()),
 		)
 	}
 	if meta := record.GetMetadata(); len(meta) > 0 {
@@ -145,24 +153,28 @@ func logRecord(n int, record *pb.HealthRecord) {
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			log.Printf("       🏷  Metadata: %s = %s\n", k, meta[k])
+			slog.InfoContext(ctx, "🏷 Metadata", slog.String("uuid", record.GetUuid()), slog.String("key", k), slog.String("value", meta[k]))
 		}
 	}
 	if w := record.GetWorkout(); w != nil {
-		log.Printf("       🏋️ Workout: activityType=%d duration=%.2fs energy=%.2fkcal distance=%.2fm flights=%.2f strokes=%.2f\n",
-			w.GetActivityType(),
-			w.GetDuration(),
-			w.GetTotalEnergyBurned(),
-			w.GetTotalDistance(),
-			w.GetTotalFlightsClimbed(),
-			w.GetTotalSwimmingStrokeCount(),
+		slog.InfoContext(ctx,
+			"🏋 Workout",
+			slog.String("uuid", record.GetUuid()),
+			slog.Int("activity_type", int(w.GetActivityType())),
+			slog.Float64("duration_seconds", w.GetDuration()),
+			slog.Float64("total_energy_burned_kcal", w.GetTotalEnergyBurned()),
+			slog.Float64("total_distance_m", w.GetTotalDistance()),
+			slog.Float64("total_flights_climbed", w.GetTotalFlightsClimbed()),
+			slog.Float64("total_swimming_stroke_count", w.GetTotalSwimmingStrokeCount()),
 		)
 		for j, ev := range w.GetEvents() {
-			log.Printf("          ↳ event[%d] type=%d %s → %s\n",
-				j+1,
-				ev.GetType(),
-				formatTimestamp(ev.GetStartDate()),
-				formatTimestamp(ev.GetEndDate()),
+			slog.InfoContext(ctx,
+				"Workout event",
+				slog.String("uuid", record.GetUuid()),
+				slog.Int("event_index", j+1),
+				slog.Int("event_type", int(ev.GetType())),
+				slog.String("start_date", formatTimestamp(ev.GetStartDate())),
+				slog.String("end_date", formatTimestamp(ev.GetEndDate())),
 			)
 		}
 	}

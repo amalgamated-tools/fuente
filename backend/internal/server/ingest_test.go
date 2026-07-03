@@ -2,10 +2,9 @@ package server
 
 import (
 	"bytes"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
@@ -72,8 +71,9 @@ func TestStreamHealthData_ValidPayload(t *testing.T) {
 	}
 
 	var logBuf bytes.Buffer
-	log.SetOutput(&logBuf)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	oldDefault := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, nil)))
+	t.Cleanup(func() { slog.SetDefault(oldDefault) })
 
 	h := NewHealthHandler()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tracks/stream", bytes.NewReader(body))
@@ -89,11 +89,11 @@ func TestStreamHealthData_ValidPayload(t *testing.T) {
 	}
 
 	logOutput := logBuf.String()
-	if !strings.Contains(logOutput, "2 unique") {
-		t.Fatalf("expected log to contain '2 unique', got: %s", logOutput)
+	if !strings.Contains(logOutput, "records_unique=2") {
+		t.Fatalf("expected log to contain 'records_unique=2', got: %s", logOutput)
 	}
-	if !strings.Contains(logOutput, "1 duplicates skipped") {
-		t.Fatalf("expected log to contain '1 duplicates skipped', got: %s", logOutput)
+	if !strings.Contains(logOutput, "duplicates_skipped=1") {
+		t.Fatalf("expected log to contain 'duplicates_skipped=1', got: %s", logOutput)
 	}
 }
 

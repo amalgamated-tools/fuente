@@ -3,6 +3,7 @@ package ingest
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"mime/multipart"
 	"net/textproto"
 	"testing"
@@ -70,7 +71,7 @@ const sampleExportXML = `<?xml version="1.0" encoding="UTF-8"?>
 
 func TestProcessHealthZip_ExportAtRoot(t *testing.T) {
 	fh := zipFileHeader(t, map[string]string{"export.xml": sampleExportXML})
-	if err := ProcessHealthZip(fh); err != nil {
+	if err := ProcessHealthZip(context.Background(), fh); err != nil {
 		t.Fatalf("ProcessHealthZip returned error: %v", err)
 	}
 }
@@ -80,14 +81,14 @@ func TestProcessHealthZip_ExportInAppleDir(t *testing.T) {
 		"apple_health_export/export.xml": sampleExportXML,
 		"apple_health_export/other.txt":  "ignore me",
 	})
-	if err := ProcessHealthZip(fh); err != nil {
+	if err := ProcessHealthZip(context.Background(), fh); err != nil {
 		t.Fatalf("ProcessHealthZip returned error: %v", err)
 	}
 }
 
 func TestProcessHealthZip_MissingExport(t *testing.T) {
 	fh := zipFileHeader(t, map[string]string{"readme.txt": "no export here"})
-	err := ProcessHealthZip(fh)
+	err := ProcessHealthZip(context.Background(), fh)
 	if err == nil {
 		t.Fatal("expected an error when export.xml is missing, got nil")
 	}
@@ -119,7 +120,7 @@ func TestProcessHealthZip_InvalidZip(t *testing.T) {
 	if len(files) == 0 {
 		t.Fatal("expected multipart form to contain a 'file' field")
 	}
-	if err := ProcessHealthZip(files[0]); err == nil {
+	if err := ProcessHealthZip(context.Background(), files[0]); err == nil {
 		t.Fatal("expected an error for an invalid zip archive, got nil")
 	}
 }
