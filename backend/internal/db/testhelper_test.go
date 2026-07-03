@@ -14,6 +14,9 @@ func newTestDB(t *testing.T) *DB {
 	if err != nil {
 		t.Fatalf("newTestDB: open: %v", err)
 	}
+	// SQLite in-memory DBs are per-connection; force a single connection so migrations persist.
+	sqlDB.SetMaxOpenConns(1)
+	sqlDB.SetMaxIdleConns(1)
 
 	sqlDB.SetMaxOpenConns(1)
 

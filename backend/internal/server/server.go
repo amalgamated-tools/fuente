@@ -16,16 +16,12 @@ import (
 )
 
 const (
-	// UserAgentHeader is the header name for the user agent.
-	UserAgentHeader = "User-Agent"
 	// HTTPWriteTimeout is the maximum duration before timing out writes of the response.
 	HTTPWriteTimeout = 10 * time.Second
 	// HTTPReadTimeout is the maximum duration for reading the entire request, including the body.
 	HTTPReadTimeout = 10 * time.Second
 	// HTTPIdleTimeout is the maximum amount of time to wait for the next request when keep-alives are enabled.
 	HTTPIdleTimeout = 30 * time.Second
-	// HTTPRequestTimeout is the maximum duration for handling a single HTTP request.
-	HTTPRequestTimeout = 10 * time.Second
 	// ShutdownGracePeriod is the time we allow for graceful shutdown of the http server
 	// Should be longer than HTTPWriteTimeout, but shorter than the k8s terminationGracePeriodSeconds (30 seconds)
 	ShutdownGracePeriod = 15 * time.Second
@@ -34,7 +30,7 @@ const (
 // ShutdownFunc is a function that takes a context and returns an error
 type ShutdownFunc func(context.Context) error
 
-// Server represents the HTTP server with embedded frontend
+// Server represents the Fuente HTTP server.
 type Server struct {
 	addr string
 

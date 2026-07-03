@@ -47,12 +47,20 @@ func Send(version string) {
 	slog.Warn("NOTICE: This application collects anonymous telemetry data to help improve the product. To disable telemetry, set the environment variable TELEMETRY_ENABLED=false")
 
 	var installIDPath string
-	// Determine install ID path: prefer mounted /data folder, fall back to ./data
-	if _, err := os.Stat("/data"); err == nil {
-		installIDPath = "/data/install_id"
+	// Determine install ID path: prefer writable mounted /data folder, fall back to ./data
+	if info, err := os.Stat("/data"); err == nil && info.IsDir() {
+		if f, err := os.CreateTemp("/data", ".fuente-install-id-probe-*"); err == nil {
+			_ = f.Close()
+			_ = os.Remove(f.Name())
+			installIDPath = "/data/install_id"
+		}
+	}
+	if installIDPath == "" {
+		installIDPath = "./data/install_id"
+	}
+	if installIDPath == "/data/install_id" {
 		slog.Debug("Using mounted /data folder for install ID", slog.String("path", installIDPath))
 	} else {
-		installIDPath = "./data/install_id"
 		slog.Debug("Using local data folder for install ID", slog.String("path", installIDPath))
 	}
 
