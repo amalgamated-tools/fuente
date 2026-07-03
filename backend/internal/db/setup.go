@@ -22,7 +22,7 @@ func SetupDatabase() (*DB, error) {
 		return setupPostgres(databaseURL)
 	}
 	if databaseURL != "" {
-		return nil, fmt.Errorf("unsupported DATABASE_URL scheme %q; expected postgres:// or postgresql://", databaseURL)
+		return nil, fmt.Errorf("unsupported DATABASE_URL; expected postgres:// or postgresql://")
 	}
 	return setupSQLite()
 }

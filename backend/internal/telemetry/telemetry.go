@@ -113,6 +113,12 @@ func Send(version string) {
 	}
 	slog.Debug("Telemetry response", slog.String("body", string(body)))
 
+	dir := strings.TrimSuffix(installIDPath, "/install_id")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		slog.Error("Failed to ensure install ID directory exists", slog.String("path", dir), slog.Any("error", err))
+		return
+	}
+
 	err = os.WriteFile(installIDPath, []byte(id), 0o644)
 	if err != nil {
 		slog.Error("Failed to write install ID", slog.Any("error", err))

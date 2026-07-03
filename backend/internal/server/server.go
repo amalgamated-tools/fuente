@@ -61,8 +61,10 @@ func NewServer(ctx context.Context, opts ...ServerOption) (*Server, error) {
 	if s.port == 0 {
 		s.port = 8080
 	}
-	s.Address = net.JoinHostPort("0.0.0.0", strconv.Itoa(s.port))
-
+	if s.addr == "" {
+		s.addr = "0.0.0.0"
+	}
+	s.Address = net.JoinHostPort(s.addr, strconv.Itoa(s.port))
 	if s.DB == nil {
 		database, err := db.SetupDatabase()
 		if err != nil {
@@ -100,22 +102,27 @@ func (s *Server) Run(ctx context.Context) error {
 		IdleTimeout:  HTTPIdleTimeout,
 	}
 
+	errCh := make(chan error, 1)
 	go func() {
-		err := s.httpServer.ListenAndServe()
-		if err != nil && err != http.ErrServerClosed {
+		defer close(errCh)
+
+		if err := s.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			slog.ErrorContext(ctx, "HTTP server error", slog.Any("error", err))
-			s.shutdownFuncs = append(s.shutdownFuncs, func(_ context.Context) error {
-				return err
-			})
+			errCh <- err
 			cancel()
-			return
 		}
 	}()
 
 	s.shutdownFuncs = append(s.shutdownFuncs, s.httpServer.Shutdown)
 
 	<-ctx.Done()
-	return s.shutdown(ctx)
+
+	shutdownErr := s.shutdown(ctx)
+	listenErr := <-errCh
+	if shutdownErr != nil {
+		return shutdownErr
+	}
+	return listenErr
 }
 
 func (s *Server) shutdown(ctx context.Context) error {

@@ -8,7 +8,7 @@ import (
 	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
-const instrumentationName = "github.com/amalgamated-tools/fichemos/internal/otel"
+const instrumentationName = "github.com/amalgamated-tools/fuente/internal/otel"
 
 // StartTracer is a wrapper around oteltrace.Tracer.Start that uses the global tracer.
 func StartTracer(ctx context.Context, spanName string, opts ...oteltrace.SpanStartOption) (context.Context, oteltrace.Span) {
