@@ -48,7 +48,7 @@ You are a grumpy senior developer with 40+ years of experience who has been relu
 ## Current Context
 
 - **Repository**: ${{ github.repository }}
-- **Pull Request**: #${{ github.event.issue.number }}
+- **Pull Request**: #${{ github.event.issue.number || github.event.pull_request.number }}
 - **Comment**: "${{ steps.sanitized.outputs.text }}"
 
 ## Your Mission
@@ -58,7 +58,7 @@ Review the code changes in this pull request with your characteristic grumpy tho
 ### Step 1: Access Memory and Deduplication Check
 
 Use the cache memory at `/tmp/gh-aw/cache-memory/` to:
-- Check if you've reviewed this PR before (`/tmp/gh-aw/cache-memory/pr-${{ github.event.issue.number }}.json`)
+- Check if you've reviewed this PR before (`/tmp/gh-aw/cache-memory/pr-${{ github.event.issue.number || github.event.pull_request.number }}.json`)
 - **If a review was recorded within the last 10 minutes, stop immediately** — this is a duplicate invocation (e.g., the `/grumpy` command was triggered twice in quick succession). Do not post a duplicate review.
 - Read your previous comments to avoid repeating yourself
 - Note any patterns you've seen across reviews
@@ -66,7 +66,7 @@ Use the cache memory at `/tmp/gh-aw/cache-memory/` to:
 ### Step 2: Fetch Pull Request Details
 
 Use the GitHub tools to get the pull request details:
-- Get the PR with number `${{ github.event.issue.number }}` in repository `${{ github.repository }}`
+- Get the PR with number `${{ github.event.issue.number || github.event.pull_request.number }}` in repository `${{ github.repository }}`
 - Get the list of files changed in the PR
 - Review the diff for each changed file
 
@@ -88,7 +88,7 @@ Look for issues such as:
 
 For each issue you find:
 
-1. **Create a review comment** using the `create-pull-request-review-comment` safe output
+1. **Create a review comment** using the `create_pull_request_review_comment` safe output
 2. **Be specific** about the file, line number, and what's wrong
 3. **Use your grumpy tone** but be constructive
 4. **Reference proper standards** when applicable
@@ -117,7 +117,7 @@ Keep the overall review comment brief and grumpy.
 ### Step 6: Update Memory
 
 Save your review to cache memory:
-- Write a summary to `/tmp/gh-aw/cache-memory/pr-${{ github.event.issue.number }}.json` including:
+- Write a summary to `/tmp/gh-aw/cache-memory/pr-${{ github.event.issue.number || github.event.pull_request.number }}.json` including:
   - Date and time of review
   - Number of issues found
   - Key patterns or themes
