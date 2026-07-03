@@ -57,10 +57,10 @@ func setupSQLite() (*DB, error) {
 	// Determine database path: prefer mounted /data folder, fall back to ./db
 	var dbFilePath string
 	if _, err := os.Stat("/data"); err == nil {
-		dbFilePath = "/data/fichemos.db"
+		dbFilePath = "/data/fuente.db"
 		slog.Debug("Using mounted /data folder", slog.String("path", dbFilePath))
 	} else {
-		dbFilePath = filepath.Join(getProjectRoot(), "db", "fichemos.db")
+		dbFilePath = filepath.Join(getProjectRoot(), "db", "fuente.db")
 		slog.Debug("Using local db folder", slog.String("path", dbFilePath))
 	}
 
@@ -398,5 +398,21 @@ func removeInlineComments(sql string) string {
 }
 
 func getProjectRoot() string {
-	return filepath.Join(filepath.Dir(b), "../..") //nolint:gocritic // This is a safe operation.
+	if root := os.Getenv("FUENTE_PROJECT_ROOT"); root != "" {
+		return root
+	}
+
+	// Default to the runtime working directory (common for local dev) and also
+	// support running from the repo root.
+	if wd, err := os.Getwd(); err == nil {
+		if _, err := os.Stat(filepath.Join(wd, "go.mod")); err == nil {
+			return wd
+		}
+		if _, err := os.Stat(filepath.Join(wd, "backend", "go.mod")); err == nil {
+			return filepath.Join(wd, "backend")
+		}
+	}
+
+	// Fallback to the source-tree path embedded in the binary (best-effort).
+	return filepath.Clean(filepath.Join(filepath.Dir(b), "../..")) //nolint:gocritic // This is a safe operation.
 }

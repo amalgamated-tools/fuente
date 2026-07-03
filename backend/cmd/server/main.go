@@ -64,7 +64,7 @@ func main() {
 
 	database, err := db.SetupDatabase()
 	if err != nil {
-		log.Fatalf("❌ Failed to set up database: %v\n", err)
+		log.Fatalf("❌ Failed to set up database: %v", err)
 	}
 	defer func() {
 		if err := database.Close(); err != nil {
