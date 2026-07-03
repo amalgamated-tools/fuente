@@ -80,8 +80,10 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 	}
 	slog.InfoContext(ctx, "🧹 Deduped payload", slog.Int("records_unique", len(deduped)), slog.Int("duplicates_skipped", skipped))
 
-	for i, record := range deduped {
-		logRecord(ctx, i+1, record)
+	if slog.Default().Enabled(ctx, slog.LevelDebug) {
+		for i, record := range deduped {
+			logRecord(ctx, i+1, record)
+		}
 	}
 
 	// 5. Respond with a 200 OK status
