@@ -61,6 +61,7 @@ func main() {
 			}
 		}()
 	}
+	slog.SetDefault(slog.New(slog.NewTextHandler(log.Writer(), nil)))
 
 	database, err := db.SetupDatabase()
 	if err != nil {
