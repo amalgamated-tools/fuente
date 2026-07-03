@@ -7,7 +7,7 @@
             "request": "launch",
             "mode": "auto",
             "program": "backend/cmd/server/main.go",
-            // "envFile": "${workspaceFolder}/.env",
+            "envFile": "${workspaceFolder}/.env",
             "showLog": true
         },
     ]
