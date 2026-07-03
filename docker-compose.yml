@@ -10,9 +10,6 @@ services:
       - PORT=8080
     volumes:
       - fuente-data:/data
-    depends_on:
-      redis:
-        condition: service_healthy
     restart: unless-stopped
 
 volumes:
