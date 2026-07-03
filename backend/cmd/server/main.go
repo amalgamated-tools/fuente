@@ -36,11 +36,16 @@ func realMain(ctx context.Context) error {
 
 	// Allow PORT env var to override the flag default
 	if p := os.Getenv("PORT"); p != "" {
-		_, err := fmt.Sscanf(p, "%d", port)
-		if err != nil {
-			slog.ErrorContext(ctx, "invalid PORT value", slog.Any("error", err))
-			return fmt.Errorf("invalid PORT value: %w", err)
+		var parsed int
+		var n int
+		if _, err := fmt.Sscanf(p, "%d%n", &parsed, &n); err != nil || n != len(p) {
+			slog.ErrorContext(ctx, "invalid PORT value", slog.String("port", p), slog.Any("error", err))
+			return fmt.Errorf("invalid PORT value: %q", p)
 		}
+		if parsed < 1 || parsed > 65535 {
+			return fmt.Errorf("invalid PORT value: %q (must be 1-65535)", p)
+		}
+		*port = parsed
 	}
 
 	database, err := db.SetupDatabase()
