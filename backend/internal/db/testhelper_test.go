@@ -17,9 +17,6 @@ func newTestDB(t *testing.T) *DB {
 	// SQLite in-memory DBs are per-connection; force a single connection so migrations persist.
 	sqlDB.SetMaxOpenConns(1)
 	sqlDB.SetMaxIdleConns(1)
-
-	sqlDB.SetMaxOpenConns(1)
-
 	if err := sqlDB.Ping(); err != nil {
 		_ = sqlDB.Close()
 		t.Fatalf("newTestDB: ping: %v", err)

@@ -116,14 +116,12 @@ func Send(version string) {
 		return
 	}
 
-	// write out response to log
+	// Drain the response body so the connection can be reused, but don't log it.
 	slog.Debug("Telemetry sent successfully")
-	body, err = io.ReadAll(resp.Body)
-	if err != nil {
-		slog.Error("Failed to read telemetry response", slog.Any("error", err))
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		slog.Error("Failed to drain telemetry response body", slog.Any("error", err))
 		return
 	}
-	slog.Debug("Telemetry response", slog.String("body", string(body)))
 
 	dir := strings.TrimSuffix(installIDPath, "/install_id")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
