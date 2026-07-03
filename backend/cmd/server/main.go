@@ -22,6 +22,7 @@ func main() {
 	if err := realMain(cancelCtx); err != nil {
 		slog.ErrorContext(cancelCtx, "error occurred", slog.Any("error", err))
 		cancelAll()
+		os.Exit(1)
 	}
 }
 
