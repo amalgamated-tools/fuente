@@ -68,6 +68,9 @@ func Send(version string) {
 	if _, err := os.Stat(installIDPath); err == nil {
 		slog.Debug("Telemetry already sent for this install, skipping")
 		return
+	} else if !os.IsNotExist(err) {
+		slog.Error("Failed to check install ID state", slog.String("path", installIDPath), slog.Any("error", err))
+		return
 	}
 
 	slog.Debug("Install ID not found, sending telemetry data")

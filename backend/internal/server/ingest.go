@@ -37,8 +37,15 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 	}()
 
 	// 2. Read the raw binary bytes from the request body
+	const maxBodyBytes int64 = 64 << 20 // 64 MiB
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
+		if _, ok := err.(*http.MaxBytesError); ok {
+			http.Error(w, "Payload too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		slog.ErrorContext(ctx, "❌ Failed to read request body", slog.Any("error", err))
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
