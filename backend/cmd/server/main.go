@@ -2,16 +2,19 @@ package main
 
 import (
 	"bufio"
+	"context"
+	"flag"
+	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"os"
 
-	"github.com/amalgamated-tools/fuente/internal/api"
 	"github.com/amalgamated-tools/fuente/internal/db"
+	"github.com/amalgamated-tools/fuente/internal/otel"
+	"github.com/amalgamated-tools/fuente/internal/server"
 )
 
-var version string
+var version = "dev"
 
 // bufferedLogFile wraps a log file in a buffered writer so that the many
 // per-record log lines emitted during ingest don't each trigger a
@@ -53,22 +56,34 @@ func setupLogging() (io.Closer, error) {
 }
 
 func main() {
-	logFile, err := setupLogging()
-	if err != nil {
-		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, nil)))
-		slog.Warn("failed to open log file; continuing with stdout only", slog.Any("error", err))
-	} else {
-		defer func() {
-			if err := logFile.Close(); err != nil {
-				slog.Error("failed to close log file", slog.Any("error", err))
-			}
-		}()
+	otel.SetupLogger()
+	slog.Info("fuente", slog.String("version", version))
+	cancelCtx, cancelAll := context.WithCancel(context.Background())
+
+	if err := realMain(cancelCtx); err != nil {
+		slog.ErrorContext(cancelCtx, "error occurred", slog.Any("error", err))
+		cancelAll()
+	}
+}
+
+// This is the real main function. That's why it's called realMain.
+func realMain(cancelCtx context.Context) error { //nolint:contextcheck // The newctx context comes from the StartTracer function, so it's already wrapped.
+	port := flag.Int("port", 8080, "port to listen on")
+	flag.Parse()
+
+	// Allow PORT env var to override the flag default
+	if p := os.Getenv("PORT"); p != "" {
+		_, err := fmt.Sscanf(p, "%d", port)
+		if err != nil {
+			slog.ErrorContext(cancelCtx, "invalid PORT value", slog.Any("error", err))
+			return fmt.Errorf("invalid PORT value: %w", err)
+		}
 	}
 
 	database, err := db.SetupDatabase()
 	if err != nil {
-		slog.Error("failed to set up database", slog.Any("error", err))
-		os.Exit(1)
+		slog.ErrorContext(cancelCtx, "failed to setup database", slog.Any("error", err))
+		return fmt.Errorf("failed to setup database: %w", err)
 	}
 	defer func() {
 		if err := database.Close(); err != nil {
@@ -76,20 +91,15 @@ func main() {
 		}
 	}()
 
-	healthHandler := api.NewHealthHandler()
-
-	http.HandleFunc("/api/v1/tracks/stream", healthHandler.StreamHealthData)
-	http.HandleFunc("/api/v1/tracks/ingest", healthHandler.HandleZipImport)
-
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
+	http, err := server.NewServer(
+		cancelCtx,
+		server.WithPort(*port),
+		server.WithDB(database),
+	)
+	if err != nil {
+		slog.ErrorContext(cancelCtx, "failed to create server", slog.Any("error", err))
+		return fmt.Errorf("failed to create server: %w", err)
 	}
-	port = ":" + port
-	slog.Info("server starting", slog.String("port", port))
-
-	if err := http.ListenAndServe(port, nil); err != nil {
-		slog.Error("server failed to start", slog.Any("error", err))
-		os.Exit(1)
-	}
+	slog.InfoContext(cancelCtx, "Starting HTTP server", slog.Int("port", *port))
+	return http.Run(cancelCtx)
 }
