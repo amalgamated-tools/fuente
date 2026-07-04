@@ -137,6 +137,7 @@ Copy `.env.sample` to `.env` and adjust as needed.
 | `LOG_FORMAT` | `json` | `json` or `text` |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
 | `TELEMETRY_ENABLED` | `false` | Opt in to anonymous telemetry |
+| `TELEMETRY_ENDPOINT` | `https://telemetry-worker.amalgamated-tools.workers.dev` | Override the telemetry collection endpoint (only used when `TELEMETRY_ENABLED=true`) |
 
 ## Docker deployment
 
