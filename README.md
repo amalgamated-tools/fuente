@@ -45,7 +45,7 @@ The Go server starts on port `8080` and exposes three routes:
 
 - `GET  /api/health` — health check, returns `{"status":"ok"}`
 - `POST /api/v1/tracks/stream` — accepts a raw binary protobuf payload
-- `POST /api/v1/tracks/ingest` — accepts a `multipart/form-data` upload with the Apple Health export ZIP in a `file` part
+- `POST /api/v1/tracks/ingest` — accepts a `multipart/form-data` upload with the Apple Health export ZIP in a `file` part (the file part may be `application/zip` or `application/octet-stream` for iOS Shortcuts)
 
 For ZIP imports, the backend opens the archive, finds `export.xml`, and streams XML records out of the file instead of loading the whole export into memory.
 
