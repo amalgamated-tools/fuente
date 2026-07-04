@@ -115,7 +115,10 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
 
       - name: Upload test results
-        if: always()
+        # Only upload on failure: xcresult bundles are only needed for
+        # debugging broken runs. Uploading on every green run wastes storage
+        # and adds 1-5 min of upload time for no benefit.
+        if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: test-results
