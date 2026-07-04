@@ -25,6 +25,9 @@ jobs:
     # The app targets iOS 26.5, so it needs a runner image with an Xcode 26
     # toolchain and matching iOS simulator runtime.
     runs-on: macos-26
+    # Prevent runaway billing from hung jobs (default GitHub timeout is 6h).
+    # 60 minutes is generous for a cold-cache Xcode build + simulator boot.
+    timeout-minutes: 60
     env:
       PROJECT: ios/Fuente/Fuente.xcodeproj
       SCHEME: Fuente
