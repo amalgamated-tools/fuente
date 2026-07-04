@@ -45,7 +45,7 @@ The Go server starts on port `8080` and exposes three routes:
 
 - `GET  /api/health` — health check, returns `{"status":"ok"}`
 - `POST /api/v1/tracks/stream` — accepts a raw binary protobuf payload
-- `POST /api/v1/tracks/ingest` — accepts an `application/octet-stream` body containing an Apple Health export ZIP
+- `POST /api/v1/tracks/ingest` — accepts a `multipart/form-data` upload with the Apple Health export ZIP in a `file` part
 
 For ZIP imports, the backend opens the archive, finds `export.xml`, and streams XML records out of the file instead of loading the whole export into memory.
 
@@ -132,8 +132,8 @@ Copy `.env.sample` to `.env` and adjust as needed.
 | Variable | Default | Description |
 |---|---|---|
 | `PORT` | `8080` | HTTP listen port |
-| `DATABASE_URL` | — | PostgreSQL connection string (e.g. `******host/db`). Omit to use SQLite. |
-| `DATABASE_PATH` | `/data/fuente.db` | SQLite file path (ignored when `DATABASE_URL` is set) |
+| `DATABASE_URL` | — | PostgreSQL connection string (e.g. `postgres://user:password@host:5432/fuente?sslmode=disable`). Omit to use SQLite. |
+| `DATABASE_PATH` | auto | SQLite file path (default: `/data/fuente.db` if `/data` is writable; otherwise the OS cache dir or `$TMPDIR/fuente/fuente.db`; ignored when `DATABASE_URL` is set) |
 | `LOG_FORMAT` | `json` | `json` or `text` |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
 | `TELEMETRY_ENABLED` | `false` | Opt in to anonymous telemetry |
