@@ -1,9 +1,9 @@
 # Fuente
 
-Fuente is a prototype health-data pipeline with two parts:
+Fuente is a self-hosted health-data pipeline with two parts:
 
 - an iOS app that reads Apple Health / HealthKit data and serializes it with Protocol Buffers
-- a Go backend that accepts either streamed protobuf payloads or uploaded Apple Health export ZIP files
+- a Go backend that accepts either streamed protobuf payloads or uploaded Apple Health export ZIP files, and persists them to a database
 
 ## Repository layout
 
@@ -11,16 +11,21 @@ Fuente is a prototype health-data pipeline with two parts:
 .
 ├── backend/                  Go HTTP server and ingestion code
 │   ├── cmd/server/           Server entrypoint
+│   ├── db/migrations/        SQL migrations (postgres/ and sqlite/)
 │   └── internal/
-│       ├── api/              HTTP handlers
+│       ├── db/               Database setup and migration runner
 │       ├── ingest/           Apple Health ZIP/XML parsing
+│       ├── otel/             Logging and OpenTelemetry setup
 │       ├── pb/               Generated Go protobuf types
-│       └── storage/          Storage-facing domain models
+│       ├── server/           HTTP handlers and routing
+│       └── telemetry/        Anonymous telemetry (opt-in)
 ├── ios/Fuente/               SwiftUI iOS app
 │   └── Fuente/Models/proto/  Generated Swift protobuf types
 ├── proto/                    Shared protobuf schema
 ├── testfile/                 Sample export fixtures
-└── compile_protos.sh         Regenerates Go and Swift protobuf code
+├── compile_protos.sh         Regenerates Go and Swift protobuf code
+├── docker-compose.yml        Run the backend in Docker (SQLite)
+└── docker-compose.postgres.yml  Override to add a PostgreSQL service
 ```
 
 ## How it works
@@ -31,77 +36,124 @@ The SwiftUI app requests HealthKit access, reads a broad set of quantity and cat
 
 Key files:
 
-- `/home/runner/work/fuente/fuente/ios/Fuente/Fuente/ContentView.swift`
-- `/home/runner/work/fuente/fuente/ios/Fuente/Fuente/Models/HealthKitManager.swift`
+- `ios/Fuente/Fuente/ContentView.swift`
+- `ios/Fuente/Fuente/Models/HealthKitManager.swift`
 
 ### Backend
 
-The Go server starts on port `8080` and exposes two routes:
+The Go server starts on port `8080` and exposes three routes:
 
-- `POST /api/v1/tracks/stream` — accepts a raw protobuf payload
-- `POST /api/v1/tracks/ingest` — accepts a multipart form upload containing an Apple Health export ZIP
+- `GET  /api/health` — health check, returns `{"status":"ok"}`
+- `POST /api/v1/tracks/stream` — accepts a raw binary protobuf payload
+- `POST /api/v1/tracks/ingest` — accepts a `multipart/form-data` upload with the Apple Health export ZIP in a `file` part (the file part may be `application/zip` or `application/octet-stream` for iOS Shortcuts)
 
 For ZIP imports, the backend opens the archive, finds `export.xml`, and streams XML records out of the file instead of loading the whole export into memory.
 
 Key files:
 
-- `/home/runner/work/fuente/fuente/backend/cmd/server/main.go`
-- `/home/runner/work/fuente/fuente/backend/internal/api/ingest.go`
-- `/home/runner/work/fuente/fuente/backend/internal/api/zip.go`
-- `/home/runner/work/fuente/fuente/backend/internal/ingest/zip_parser.go`
+- `backend/cmd/server/main.go`
+- `backend/internal/server/ingest.go`
+- `backend/internal/server/zip.go`
+- `backend/internal/ingest/zip_parser.go`
+
+### Persistence
+
+The backend stores ingested records in a SQL database. By default it uses an embedded SQLite file; set `DATABASE_URL` to a `postgres://` URL to switch to PostgreSQL.
+
+Migrations are embedded in the binary and applied automatically on startup. The schema covers source revisions, devices, workouts, workout events, and health records.
 
 ## Shared schema
 
-The protobuf contract lives in `/home/runner/work/fuente/fuente/proto/health.proto` and currently defines:
+The protobuf contract lives in `proto/health.proto` and defines:
 
-- `HealthRecord`
-- `HealthExportPayload`
+- `HealthRecord` — a single HealthKit sample with timestamps, value, unit, UUID, source, device, metadata, and optional workout details
+- `HealthExportPayload` — a batch of `HealthRecord` messages for a user
+- `SourceRevision` — originating app/source and its versions (mirrors `HKSourceRevision`)
+- `Device` — hardware that generated the sample (mirrors `HKDevice`)
+- `Workout` — workout aggregate statistics (mirrors `HKWorkout`)
+- `WorkoutEvent` — individual workout events such as pauses and laps
 
 Generated code is checked in for both platforms:
 
-- Go: `/home/runner/work/fuente/fuente/backend/internal/pb/health.pb.go`
-- Swift: `/home/runner/work/fuente/fuente/ios/Fuente/Fuente/Models/proto/health.pb.swift`
+- Go: `backend/internal/pb/health.pb.go`
+- Swift: `ios/Fuente/Fuente/Models/proto/health.pb.swift`
 
 ## Local development
 
 ### Prerequisites
 
 - Go `1.26.4`
-- `protoc`
-- `protoc-gen-go`
+- `protoc`, `protoc-gen-go`, `protoc-gen-swift` (only needed to regenerate protobufs)
 - Swift/Xcode with HealthKit support for the iOS app
+
+[mise](https://mise.jdx.dev/) can pin the Go version automatically; a `mise.toml` is included.
 
 ### Run the backend
 
 ```bash
-cd /home/runner/work/fuente/fuente/backend
+# Start once (no reload)
+make run
+
+# Start with live reload via air
+make dev
+```
+
+Or directly from the `backend/` directory:
+
+```bash
+cd backend
 go run ./cmd/server
 ```
 
 ### Test and build the backend
 
 ```bash
-cd /home/runner/work/fuente/fuente/backend
-go test ./...
+make test
+make build
+
+# Or directly:
+cd backend
+go test -race ./...
 go build ./cmd/server
 ```
 
 ### Regenerate protobufs
 
 ```bash
-cd /home/runner/work/fuente/fuente
+make protos
+# equivalent to:
 ./compile_protos.sh
+```
+
+### Configuration
+
+Copy `.env.sample` to `.env` and adjust as needed.
+
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `8080` | HTTP listen port |
+| `DATABASE_URL` | — | PostgreSQL connection string (e.g. `postgres://user:password@host:5432/fuente?sslmode=disable`). Omit to use SQLite. |
+| `DATABASE_PATH` | auto | SQLite file path (default: `/data/fuente.db` if `/data` is writable; otherwise the OS cache dir or `$TMPDIR/fuente/fuente.db`; ignored when `DATABASE_URL` is set) |
+| `LOG_FORMAT` | `json` | `json` or `text` |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
+| `TELEMETRY_ENABLED` | `false` | Opt in to anonymous telemetry |
+| `TELEMETRY_ENDPOINT` | `https://telemetry-worker.amalgamated-tools.workers.dev` | Override the telemetry collection endpoint (only used when `TELEMETRY_ENABLED=true`) |
+
+## Docker deployment
+
+```bash
+# SQLite (data stored in the fuente-data Docker volume)
+docker compose up -d
+
+# PostgreSQL (add the postgres service overlay)
+POSTGRES_PASSWORD=secret docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
 ```
 
 ## Sample data
 
-Sample Apple Health export fixtures live under `/home/runner/work/fuente/fuente/testfile/`, including:
+Sample Apple Health export fixtures live under `testfile/`, including:
 
 - `mock_export.zip`
 - `apple_health_export/export.xml`
 
 You can use them to exercise the ZIP import endpoint during local development.
-
-## Current state
-
-This repository is an early-stage prototype. The backend currently logs parsed data and defines a normalized metric model, but persistence and production deployment concerns are not implemented yet.
