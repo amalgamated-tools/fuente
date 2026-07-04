@@ -23,6 +23,9 @@ jobs:
   build-test:
     name: Build & Test
     runs-on: ubuntu-latest
+    # Prevent runaway billing from hung jobs (default GitHub timeout is 6h).
+    # 15 minutes is generous for a small Go service with ~28 tests.
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
