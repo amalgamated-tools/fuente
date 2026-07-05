@@ -80,6 +80,7 @@ final class ExportViewModel: ObservableObject {
 
         let typesToRead = healthKit.typesToRead
         var allRecords = [Health_HealthRecord]()
+        var failedTypes = [String]()
         let totalTypes = Double(typesToRead.count)
 
         for (index, sampleType) in typesToRead.enumerated() {
@@ -97,11 +98,21 @@ final class ExportViewModel: ObservableObject {
 
             self.statusMessage = "Processing \(friendlyName)..."
 
-            let samples = await healthKit.fetchSamples(for: sampleType)
-            allRecords.append(contentsOf: samples.compactMap(HealthRecordMapper.record(from:)))
+            do {
+                let samples = try await healthKit.fetchSamples(for: sampleType)
+                allRecords.append(contentsOf: samples.compactMap(HealthRecordMapper.record(from:)))
+            } catch {
+                failedTypes.append(friendlyName)
+            }
 
             // Update fractional progress (e.g., 1/4 = 0.25, 2/4 = 0.50...)
             self.exportProgress = Double(index + 1) / totalTypes
+        }
+
+        if !failedTypes.isEmpty {
+            self.isExporting = false
+            self.statusMessage = "Export aborted — failed to read: \(failedTypes.joined(separator: ", "))"
+            return nil
         }
 
         self.statusMessage = "Serializing to Protobuf format..."

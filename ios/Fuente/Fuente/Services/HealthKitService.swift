@@ -12,11 +12,14 @@ import HealthKit
 
 enum HealthKitServiceError: LocalizedError {
     case healthDataUnavailable
+    case queryFailed(type: String, underlying: Error)
 
     var errorDescription: String? {
         switch self {
         case .healthDataUnavailable:
             return "HealthKit is not available on this device."
+        case .queryFailed(let type, let underlying):
+            return "Failed to query \(type): \(underlying.localizedDescription)"
         }
     }
 }
@@ -85,10 +88,7 @@ final class HealthKitService {
         try await healthStore.requestAuthorization(toShare: [], read: typesToRead)
     }
 
-    // Fetches raw samples for one type, newest first, honoring sampleLimit.
-    // Query failures are logged and surface as an empty result so one
-    // unreadable type doesn't abort a whole export.
-    func fetchSamples(for sampleType: HKSampleType) async -> [HKSample] {
+    func fetchSamples(for sampleType: HKSampleType) async throws -> [HKSample] {
         let descriptor = HKSampleQueryDescriptor(
             predicates: [.sample(type: sampleType)],
             sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)],
@@ -98,8 +98,7 @@ final class HealthKitService {
         do {
             return try await descriptor.result(for: healthStore)
         } catch {
-            print("Error querying \(sampleType.identifier): \(error.localizedDescription)")
-            return []
+            throw HealthKitServiceError.queryFailed(type: sampleType.identifier, underlying: error)
         }
     }
 
