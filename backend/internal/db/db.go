@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/dialect/pgdialect"
+	"github.com/uptrace/bun/dialect/sqlitedialect"
+
 	_ "github.com/jackc/pgx/v5/stdlib"
 	_ "modernc.org/sqlite"
 )
@@ -103,8 +107,19 @@ const (
 	DialectPostgres Dialect = "postgres"
 )
 
-// DB wraps the sql.DB connection pool with dialect awareness.
+// DB wraps the sql.DB connection pool with dialect awareness and a Bun instance.
 type DB struct {
 	*sql.DB
+	Bun     *bun.DB
 	Dialect Dialect
+}
+
+// NewBunDB creates a Bun wrapper around the given sql.DB for the specified dialect.
+func NewBunDB(sqlDB *sql.DB, dialect Dialect) *bun.DB {
+	switch dialect {
+	case DialectPostgres:
+		return bun.NewDB(sqlDB, pgdialect.New())
+	default:
+		return bun.NewDB(sqlDB, sqlitedialect.New())
+	}
 }

@@ -7,9 +7,75 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/uptrace/bun"
+
 	"github.com/amalgamated-tools/fuente/internal/db"
 	"github.com/amalgamated-tools/fuente/internal/pb"
 )
+
+type HealthRecord struct {
+	bun.BaseModel `bun:"table:health_records"`
+
+	ID               int64   `bun:"id,pk,autoincrement"`
+	Type             string  `bun:"type,notnull"`
+	Value            float64 `bun:"value"`
+	Unit             *string `bun:"unit"`
+	Timestamp        *string `bun:"timestamp"`
+	UUID             string  `bun:"uuid,notnull,unique"`
+	StartDate        *string `bun:"start_date"`
+	EndDate          *string `bun:"end_date"`
+	SourceRevisionID *int64  `bun:"source_revision_id"`
+	DeviceID         *int64  `bun:"device_id"`
+	Metadata         string  `bun:"metadata,notnull,default:'{}'"`
+	Count            *int64  `bun:"count"`
+	WorkoutID        *int64  `bun:"workout_id"`
+}
+
+type SourceRevision struct {
+	bun.BaseModel `bun:"table:source_revisions"`
+
+	ID                     int64  `bun:"id,pk,autoincrement"`
+	Name                   string `bun:"name,notnull,default:''"`
+	BundleIdentifier       string `bun:"bundle_identifier,notnull,default:''"`
+	Version                string `bun:"version,notnull,default:''"`
+	OperatingSystemVersion string `bun:"operating_system_version,notnull,default:''"`
+}
+
+type Device struct {
+	bun.BaseModel `bun:"table:devices"`
+
+	ID                  int64   `bun:"id,pk,autoincrement"`
+	Name                *string `bun:"name"`
+	Manufacturer        *string `bun:"manufacturer"`
+	Model               *string `bun:"model"`
+	HardwareVersion     *string `bun:"hardware_version"`
+	FirmwareVersion     *string `bun:"firmware_version"`
+	SoftwareVersion     *string `bun:"software_version"`
+	LocalIdentifier     *string `bun:"local_identifier"`
+	UDIDeviceIdentifier *string `bun:"udi_device_identifier"`
+}
+
+type Workout struct {
+	bun.BaseModel `bun:"table:workouts"`
+
+	ID                       int64   `bun:"id,pk,autoincrement"`
+	ActivityType             uint64  `bun:"activity_type,notnull"`
+	Duration                 float64 `bun:"duration"`
+	TotalEnergyBurned        float64 `bun:"total_energy_burned"`
+	TotalDistance            float64 `bun:"total_distance"`
+	TotalFlightsClimbed      float64 `bun:"total_flights_climbed"`
+	TotalSwimmingStrokeCount float64 `bun:"total_swimming_stroke_count"`
+}
+
+type WorkoutEvent struct {
+	bun.BaseModel `bun:"table:workout_events"`
+
+	ID        int64   `bun:"id,pk,autoincrement"`
+	WorkoutID int64   `bun:"workout_id,notnull"`
+	Type      int64   `bun:"type,notnull"`
+	StartDate *string `bun:"start_date"`
+	EndDate   *string `bun:"end_date"`
+}
 
 type InsertResult struct {
 	Inserted int
@@ -17,11 +83,11 @@ type InsertResult struct {
 }
 
 type HealthStore struct {
-	db *db.DB
+	bunDB *bun.DB
 }
 
 func NewHealthStore(database *db.DB) *HealthStore {
-	return &HealthStore{db: database}
+	return &HealthStore{bunDB: database.Bun}
 }
 
 func (s *HealthStore) InsertRecords(ctx context.Context, records []*pb.HealthRecord) (*InsertResult, error) {
@@ -29,64 +95,63 @@ func (s *HealthStore) InsertRecords(ctx context.Context, records []*pb.HealthRec
 		return &InsertResult{}, nil
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback()
-
 	result := &InsertResult{}
 
-	existsQuery := "SELECT 1 FROM health_records WHERE uuid = ? LIMIT 1"
-	if s.db.Dialect == db.DialectPostgres {
-		existsQuery = "SELECT 1 FROM health_records WHERE uuid = $1 LIMIT 1"
-	}
+	err := s.bunDB.RunInTx(ctx, &sql.TxOptions{}, func(ctx context.Context, tx bun.Tx) error {
+		for _, rec := range records {
+			uuid := rec.GetUuid()
+			if uuid == "" {
+				continue
+			}
 
-	for _, rec := range records {
-		uuid := rec.GetUuid()
-		if uuid == "" {
-			continue
-		}
+			exists, err := tx.NewSelect().
+				TableExpr("health_records").
+				Where("uuid = ?", uuid).
+				Exists(ctx)
+			if err != nil {
+				return fmt.Errorf("check existing health record: %w", err)
+			}
+			if exists {
+				result.Skipped++
+				continue
+			}
 
-		var exists int
-		err := tx.QueryRowContext(ctx, existsQuery, uuid).Scan(&exists)
-		if err == nil {
-			result.Skipped++
-			continue
-		}
-		if err != sql.ErrNoRows {
-			return nil, fmt.Errorf("check existing health record: %w", err)
-		}
+			sourceRevisionID, err := s.upsertSourceRevision(ctx, tx, rec.GetSourceRevision())
+			if err != nil {
+				return fmt.Errorf("upsert source revision: %w", err)
+			}
 
-		sourceRevisionID, err := s.upsertSourceRevision(ctx, tx, rec.GetSourceRevision())
-		if err != nil {
-			return nil, fmt.Errorf("upsert source revision: %w", err)
-		}
+			deviceID, err := s.insertDevice(ctx, tx, rec.GetDevice())
+			if err != nil {
+				return fmt.Errorf("insert device: %w", err)
+			}
 
-		deviceID, err := s.insertDevice(ctx, tx, rec.GetDevice())
-		if err != nil {
-			return nil, fmt.Errorf("insert device: %w", err)
-		}
+			workoutID, err := s.insertWorkout(ctx, tx, rec.GetWorkout())
+			if err != nil {
+				return fmt.Errorf("insert workout: %w", err)
+			}
 
-		workoutID, err := s.insertWorkout(ctx, tx, rec.GetWorkout())
-		if err != nil {
-			return nil, fmt.Errorf("insert workout: %w", err)
-		}
+			row := s.buildHealthRecord(rec, sourceRevisionID, deviceID, workoutID)
 
-		inserted, err := s.insertHealthRecord(ctx, tx, rec, sourceRevisionID, deviceID, workoutID)
-		if err != nil {
-			return nil, fmt.Errorf("insert health record: %w", err)
-		}
+			res, err := tx.NewInsert().
+				Model(&row).
+				Ignore().
+				Exec(ctx)
+			if err != nil {
+				return fmt.Errorf("insert health record: %w", err)
+			}
 
-		if inserted {
-			result.Inserted++
-		} else {
-			result.Skipped++
+			rows, _ := res.RowsAffected()
+			if rows > 0 {
+				result.Inserted++
+			} else {
+				result.Skipped++
+			}
 		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit transaction: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	slog.InfoContext(ctx, "Records persisted",
@@ -97,183 +162,158 @@ func (s *HealthStore) InsertRecords(ctx context.Context, records []*pb.HealthRec
 	return result, nil
 }
 
-func (s *HealthStore) insertHealthRecord(ctx context.Context, tx *sql.Tx, rec *pb.HealthRecord, sourceRevisionID, deviceID, workoutID *int64) (bool, error) {
-	var timestamp, startDate, endDate *string
+func (s *HealthStore) buildHealthRecord(rec *pb.HealthRecord, sourceRevisionID, deviceID, workoutID *int64) HealthRecord {
+	row := HealthRecord{
+		Type:             rec.GetType(),
+		Value:            rec.GetValue(),
+		UUID:             rec.GetUuid(),
+		SourceRevisionID: sourceRevisionID,
+		DeviceID:         deviceID,
+		WorkoutID:        workoutID,
+		Metadata:         "{}",
+	}
+
+	if u := rec.GetUnit(); u != "" {
+		row.Unit = &u
+	}
 	if ts := rec.GetTimestamp(); ts != nil {
 		v := ts.AsTime().UTC().Format("2006-01-02T15:04:05Z")
-		timestamp = &v
+		row.Timestamp = &v
 	}
 	if ts := rec.GetStartDate(); ts != nil {
 		v := ts.AsTime().UTC().Format("2006-01-02T15:04:05Z")
-		startDate = &v
+		row.StartDate = &v
 	}
 	if ts := rec.GetEndDate(); ts != nil {
 		v := ts.AsTime().UTC().Format("2006-01-02T15:04:05Z")
-		endDate = &v
+		row.EndDate = &v
 	}
-
-	metadata := "{}"
 	if m := rec.GetMetadata(); len(m) > 0 {
 		b, err := json.Marshal(m)
-		if err != nil {
-			return false, fmt.Errorf("marshal metadata: %w", err)
+		if err == nil {
+			row.Metadata = string(b)
 		}
-		metadata = string(b)
 	}
-
-	var count *int64
 	if c := rec.GetCount(); c != 0 {
-		count = &c
+		row.Count = &c
 	}
 
-	var query string
-	switch s.db.Dialect {
-	case db.DialectSQLite:
-		query = `INSERT OR IGNORE INTO health_records
-			(type, value, unit, timestamp, uuid, start_date, end_date, source_revision_id, device_id, metadata, count, workout_id)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-	case db.DialectPostgres:
-		query = `INSERT INTO health_records
-			(type, value, unit, timestamp, uuid, start_date, end_date, source_revision_id, device_id, metadata, count, workout_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-			ON CONFLICT (uuid) DO NOTHING`
-	}
-
-	res, err := tx.ExecContext(ctx, query,
-		rec.GetType(), rec.GetValue(), rec.GetUnit(),
-		timestamp, rec.GetUuid(), startDate, endDate,
-		sourceRevisionID, deviceID, metadata, count, workoutID,
-	)
-	if err != nil {
-		return false, err
-	}
-
-	rows, _ := res.RowsAffected()
-	return rows > 0, nil
+	return row
 }
 
-func (s *HealthStore) upsertSourceRevision(ctx context.Context, tx *sql.Tx, src *pb.SourceRevision) (*int64, error) {
+func (s *HealthStore) upsertSourceRevision(ctx context.Context, tx bun.Tx, src *pb.SourceRevision) (*int64, error) {
 	if src == nil {
 		return nil, nil
 	}
 
-	var id int64
-	var query string
-
-	switch s.db.Dialect {
-	case db.DialectSQLite:
-		query = `INSERT INTO source_revisions (name, bundle_identifier, version, operating_system_version)
-			VALUES (?, ?, ?, ?)
-			ON CONFLICT (name, bundle_identifier, version, operating_system_version) DO UPDATE SET name = name
-			RETURNING id`
-		err := tx.QueryRowContext(ctx, query,
-			src.GetName(), src.GetBundleIdentifier(), src.GetVersion(), src.GetOperatingSystemVersion(),
-		).Scan(&id)
-		if err != nil {
-			return nil, err
-		}
-	case db.DialectPostgres:
-		query = `INSERT INTO source_revisions (name, bundle_identifier, version, operating_system_version)
-			VALUES ($1, $2, $3, $4)
-			ON CONFLICT (name, bundle_identifier, version, operating_system_version) DO UPDATE SET name = source_revisions.name
-			RETURNING id`
-		err := tx.QueryRowContext(ctx, query,
-			src.GetName(), src.GetBundleIdentifier(), src.GetVersion(), src.GetOperatingSystemVersion(),
-		).Scan(&id)
-		if err != nil {
-			return nil, err
-		}
+	row := SourceRevision{
+		Name:                   src.GetName(),
+		BundleIdentifier:       src.GetBundleIdentifier(),
+		Version:                src.GetVersion(),
+		OperatingSystemVersion: src.GetOperatingSystemVersion(),
 	}
 
-	return &id, nil
-}
-
-func (s *HealthStore) insertDevice(ctx context.Context, tx *sql.Tx, dev *pb.Device) (*int64, error) {
-	if dev == nil {
-		return nil, nil
-	}
-
-	var id int64
-	var query string
-
-	switch s.db.Dialect {
-	case db.DialectSQLite:
-		query = `INSERT INTO devices (name, manufacturer, model, hardware_version, firmware_version, software_version, local_identifier, udi_device_identifier)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-			RETURNING id`
-	case db.DialectPostgres:
-		query = `INSERT INTO devices (name, manufacturer, model, hardware_version, firmware_version, software_version, local_identifier, udi_device_identifier)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-			RETURNING id`
-	}
-
-	err := tx.QueryRowContext(ctx, query,
-		dev.GetName(), dev.GetManufacturer(), dev.GetModel(),
-		dev.GetHardwareVersion(), dev.GetFirmwareVersion(), dev.GetSoftwareVersion(),
-		dev.GetLocalIdentifier(), dev.GetUdiDeviceIdentifier(),
-	).Scan(&id)
+	_, err := tx.NewInsert().
+		Model(&row).
+		On("CONFLICT (name, bundle_identifier, version, operating_system_version) DO UPDATE").
+		Set("name = EXCLUDED.name").
+		Returning("id").
+		Exec(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	return &id, nil
+	return &row.ID, nil
 }
 
-func (s *HealthStore) insertWorkout(ctx context.Context, tx *sql.Tx, w *pb.Workout) (*int64, error) {
+func (s *HealthStore) insertDevice(ctx context.Context, tx bun.Tx, dev *pb.Device) (*int64, error) {
+	if dev == nil {
+		return nil, nil
+	}
+
+	name := dev.GetName()
+	manufacturer := dev.GetManufacturer()
+	model := dev.GetModel()
+	hwVer := dev.GetHardwareVersion()
+	fwVer := dev.GetFirmwareVersion()
+	swVer := dev.GetSoftwareVersion()
+	localID := dev.GetLocalIdentifier()
+	udiID := dev.GetUdiDeviceIdentifier()
+
+	row := Device{
+		Name:                strPtr(name),
+		Manufacturer:        strPtr(manufacturer),
+		Model:               strPtr(model),
+		HardwareVersion:     strPtr(hwVer),
+		FirmwareVersion:     strPtr(fwVer),
+		SoftwareVersion:     strPtr(swVer),
+		LocalIdentifier:     strPtr(localID),
+		UDIDeviceIdentifier: strPtr(udiID),
+	}
+
+	_, err := tx.NewInsert().
+		Model(&row).
+		Returning("id").
+		Exec(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return &row.ID, nil
+}
+
+func (s *HealthStore) insertWorkout(ctx context.Context, tx bun.Tx, w *pb.Workout) (*int64, error) {
 	if w == nil {
 		return nil, nil
 	}
 
-	var id int64
-	var query string
-
-	switch s.db.Dialect {
-	case db.DialectSQLite:
-		query = `INSERT INTO workouts (activity_type, duration, total_energy_burned, total_distance, total_flights_climbed, total_swimming_stroke_count)
-			VALUES (?, ?, ?, ?, ?, ?)
-			RETURNING id`
-	case db.DialectPostgres:
-		query = `INSERT INTO workouts (activity_type, duration, total_energy_burned, total_distance, total_flights_climbed, total_swimming_stroke_count)
-			VALUES ($1, $2, $3, $4, $5, $6)
-			RETURNING id`
+	row := Workout{
+		ActivityType:             w.GetActivityType(),
+		Duration:                 w.GetDuration(),
+		TotalEnergyBurned:        w.GetTotalEnergyBurned(),
+		TotalDistance:            w.GetTotalDistance(),
+		TotalFlightsClimbed:      w.GetTotalFlightsClimbed(),
+		TotalSwimmingStrokeCount: w.GetTotalSwimmingStrokeCount(),
 	}
 
-	err := tx.QueryRowContext(ctx, query,
-		w.GetActivityType(), w.GetDuration(), w.GetTotalEnergyBurned(),
-		w.GetTotalDistance(), w.GetTotalFlightsClimbed(), w.GetTotalSwimmingStrokeCount(),
-	).Scan(&id)
+	_, err := tx.NewInsert().
+		Model(&row).
+		Returning("id").
+		Exec(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	for _, ev := range w.GetEvents() {
-		if err := s.insertWorkoutEvent(ctx, tx, id, ev); err != nil {
+		if err := s.insertWorkoutEvent(ctx, tx, row.ID, ev); err != nil {
 			return nil, err
 		}
 	}
 
-	return &id, nil
+	return &row.ID, nil
 }
 
-func (s *HealthStore) insertWorkoutEvent(ctx context.Context, tx *sql.Tx, workoutID int64, ev *pb.WorkoutEvent) error {
-	var startDate, endDate *string
+func (s *HealthStore) insertWorkoutEvent(ctx context.Context, tx bun.Tx, workoutID int64, ev *pb.WorkoutEvent) error {
+	row := WorkoutEvent{
+		WorkoutID: workoutID,
+		Type:      ev.GetType(),
+	}
 	if ts := ev.GetStartDate(); ts != nil {
 		v := ts.AsTime().UTC().Format("2006-01-02T15:04:05Z")
-		startDate = &v
+		row.StartDate = &v
 	}
 	if ts := ev.GetEndDate(); ts != nil {
 		v := ts.AsTime().UTC().Format("2006-01-02T15:04:05Z")
-		endDate = &v
+		row.EndDate = &v
 	}
 
-	var query string
-	switch s.db.Dialect {
-	case db.DialectSQLite:
-		query = `INSERT INTO workout_events (workout_id, type, start_date, end_date) VALUES (?, ?, ?, ?)`
-	case db.DialectPostgres:
-		query = `INSERT INTO workout_events (workout_id, type, start_date, end_date) VALUES ($1, $2, $3, $4)`
-	}
-
-	_, err := tx.ExecContext(ctx, query, workoutID, ev.GetType(), startDate, endDate)
+	_, err := tx.NewInsert().Model(&row).Exec(ctx)
 	return err
+}
+
+func strPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }

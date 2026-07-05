@@ -29,7 +29,7 @@ func setupTestHandler(t *testing.T) *HealthHandler {
 		t.Fatalf("run migrations: %v", err)
 	}
 
-	database := &db.DB{DB: sqlDB, Dialect: db.DialectSQLite}
+	database := &db.DB{DB: sqlDB, Bun: db.NewBunDB(sqlDB, db.DialectSQLite), Dialect: db.DialectSQLite}
 	s := store.NewHealthStore(database)
 	return NewHealthHandler(s)
 }
