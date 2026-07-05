@@ -25,6 +25,7 @@ final class ExportViewModel: ObservableObject {
 
     // Holds the in-flight export so it can be cancelled from the UI.
     private var exportTask: Task<Void, Never>?
+    private var exportGeneration: UInt64 = 0
 
     init(healthKit: HealthKitService = HealthKitService(), client: ExportClient = ExportClient()) {
         self.healthKit = healthKit
@@ -58,23 +59,23 @@ final class ExportViewModel: ObservableObject {
 
     // Kicks off an export, retaining the Task so it can be cancelled.
     func startExport() {
-        guard exportTask == nil else { return }
+        exportTask?.cancel()
+        exportGeneration &+= 1
+        let generation = exportGeneration
         exportTask = Task { [weak self] in
-            _ = await self?.exportAllData()
-            self?.exportTask = nil
+            _ = await self?.exportAllData(generation: generation)
+            if self?.exportGeneration == generation {
+                self?.exportTask = nil
+            }
         }
     }
 
-    // Cancels an in-flight export and resets UI state.
+    // Cancels an in-flight export; the task itself resets UI state on exit.
     func cancelExport() {
         exportTask?.cancel()
-        exportTask = nil
-        self.isExporting = false
-        self.exportProgress = 0.0
-        self.statusMessage = "Export cancelled."
     }
 
-    func exportAllData() async -> Data? {
+    func exportAllData(generation: UInt64) async -> Data? {
         self.isExporting = true
         self.exportProgress = 0.0
 
@@ -83,7 +84,7 @@ final class ExportViewModel: ObservableObject {
         var failedTypes = [String]()
         let totalTypes = Double(typesToRead.count)
         for (index, sampleType) in typesToRead.enumerated() {
-            if Task.isCancelled {
+            if Task.isCancelled || exportGeneration != generation {
                 self.isExporting = false
                 self.statusMessage = "Export cancelled."
                 return nil
@@ -133,7 +134,7 @@ final class ExportViewModel: ObservableObject {
 
         self.statusMessage = "Streaming bytes to Home Lab..."
 
-        if Task.isCancelled {
+        if Task.isCancelled || exportGeneration != generation {
             self.isExporting = false
             self.statusMessage = "Export cancelled."
             return nil
@@ -142,7 +143,7 @@ final class ExportViewModel: ObservableObject {
         do {
             let serverReply = try await client.upload(binaryData)
 
-            if Task.isCancelled {
+            if Task.isCancelled || exportGeneration != generation {
                 self.isExporting = false
                 self.statusMessage = "Export cancelled."
                 return nil
@@ -151,7 +152,6 @@ final class ExportViewModel: ObservableObject {
             self.statusMessage = "🚀 Success: \(serverReply)"
             self.isExporting = false
             return binaryData
-        }
         } catch let clientError as ExportClientError {
             self.isExporting = false
             self.statusMessage = "❌ \(clientError.localizedDescription)"
