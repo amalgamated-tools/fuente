@@ -8,6 +8,7 @@
 //  of its own.
 //
 
+import Combine
 import Foundation
 import HealthKit
 import OSLog
