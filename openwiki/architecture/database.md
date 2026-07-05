@@ -1,4 +1,4 @@
-# Fuente Database System</forward-slash># Fuente Database System
+# Fuente Database System
 
 ## Database Structure
 The Fuente system uses a relational database to store metadata about health devices and data sources. Key tables include:
@@ -10,10 +10,12 @@ The Fuente system uses a relational database to store metadata about health devi
      - `name` (source name)
      - `bundle_identifier` (iOS app identifier)
      - `version` (app version)
-     - `operating_system_version` (device OS)</forward-slash>(REVIEWING DATABASE DESIGN)
+     - `operating_system_version` (device OS)
 2. **devices**
    - Tracks hardware information
 3. **workouts**
    - Stores workout statistics
-4. **health_records**
+4. **workout_events**
+   - Stores workout event details (child of workouts)
+5. **health_records**
    - Contains individual health samples

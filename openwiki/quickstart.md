@@ -55,7 +55,8 @@ make dev
 
 ## Key Files
 - `backend/cmd/server/main.go` — Server entrypoint
-- `backend/internal/server/ingest.go` — Ingestion handlers
+- `backend/internal/server/ingest.go` — Protobuf stream ingestion handler
+- `backend/internal/server/zip.go` — ZIP upload ingestion handler
 - `backend/internal/ingest/zip_parser.go` — ZIP/XML parsing
-- `ios/Fuente/Fuente/Models/HealthKitManager.swift` — iOS HealthKit integration
+- `ios/Fuente/Fuente/Services/HealthKitService.swift` — iOS HealthKit integration
 - `proto/health.proto` — Shared protobuf schema

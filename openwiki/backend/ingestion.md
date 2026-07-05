@@ -11,29 +11,34 @@ This documentation covers the ZIP file processing workflow, which is designed fo
 ## ZIP File Processing Workflow
 
 1. **Upload Reception**:
-   - User selects "Export to Apple Health" in the iOS app
-   - The app packages HealthKit data into a ZIP file with `export.xml` manifest
-   - File is sent via `multipart/form-data` to `/api/v1/tracks/ingest`
+   - User exports data from Apple Health as a ZIP archive containing `export.xml`
+   - An external client uploads that ZIP via `multipart/form-data` to `/api/v1/tracks/ingest`
+   - The iOS app's in-app export path sends protobuf payloads to `/api/v1/tracks/stream` instead
 
 2. **Binary Parsing**:
-   - The backend streams the ZIP archive without full memory loading
-   - Uses `archive/zip` package to process the stream
+   - The backend parses the uploaded ZIP using a seekable multipart file handle
+   - Uses Go's `archive/zip` package, which requires random access to the archive
 
 3. **XML Manifest Extraction**:
    - Locates `export.xml` inside the ZIP archive
    - Parses XML records directly from disk
 
-4. **Record Streaming**:
-   - Converts XML records to Protobuf `HealthRecord` messages
-   - Streams records to database storage
+4. **Record Parsing**:
+   - Stream-decodes `<Record>` XML elements into `XMLRecord` structs
+   - Logs parsed records for debugging
+   - Does not currently convert to Protobuf or persist to database (storage call is commented out)
 
 ## Key Components
 
 ### `backend/internal/ingest/zip_parser.go`
-- Handles multipart file streaming
-- Implements memory-efficient XML parsing
-- Validates file structure and content
-- Maintains file size awareness for proper streaming
+- Opens the multipart file and creates a `zip.NewReader` for random-access parsing
+- Implements memory-efficient XML stream decoding via `xml.NewDecoder`
+- Validates ZIP structure and locates `export.xml`
+
+### `backend/internal/server/zip.go`
+- HTTP handler for `/api/v1/tracks/ingest`
+- Handles multipart form parsing and extracts the uploaded file
+- Delegates ZIP processing to `ingest.ProcessHealthZip`
 
 ### XML Schema
 - Matches Apple's `export.xml` structure
@@ -43,10 +48,10 @@ This documentation covers the ZIP file processing workflow, which is designed fo
   - Unit of measurement
   - Timestamps
 
-### Memory Efficiency
-- Uses streaming rather than in-memory loading
-- Parses one record at a time
-- Ensures clean file closure after processing
+### Current ZIP Processing Behavior
+- Parses records from the uploaded ZIP's `export.xml`
+- Validates ZIP/XML structure and reports parsing errors
+- Does not currently persist parsed XML records to database storage
 
 ## Error Handling
 - Validates ZIP structure on receipt

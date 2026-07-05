@@ -1,4 +1,4 @@
-# Fonte Architecture
+# Fuente Architecture
 
 ## System Overview
 The Fuente system is a health data pipeline that connects an iOS client with a Go backend service. The architecture consists of:
@@ -10,7 +10,7 @@ The Fuente system is a health data pipeline that connects an iOS client with a G
 ## Component Breakdown
 
 ### Backend Server (Go)
-- **Entry Point**: `cmd/server/main.go`
+- **Entry Point**: `backend/cmd/server/main.go`
 - **Core Components**:
   - Server routing and middleware
   - API handlers for health data ingestion
@@ -22,10 +22,10 @@ The Fuente system is a health data pipeline that connects an iOS client with a G
   - `/api/v1/tracks/ingest` - Accepts ZIP file uploads containing health data
 
 ### iOS Client (Swift)
-- **Entry Point**: `ios/Fuente/Fuente/ContentView.swift`
+- **Entry Point**: `ios/Fuente/Fuente/FuenteApp.swift`
 - **Key Components**:
-  - HealthKitManager.swift - Handles HealthKit authorization and data fetching
-  - ContentView.swift - Main UI interface
+  - `Views/ContentView.swift` - Main UI interface
+  - `Services/HealthKitService.swift` - Handles HealthKit authorization and data fetching
   - Protobuf integration for data serialization
 
 ### Data Schema
