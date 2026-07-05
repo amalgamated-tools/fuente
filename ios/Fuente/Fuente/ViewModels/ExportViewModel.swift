@@ -84,11 +84,14 @@ final class ExportViewModel: ObservableObject {
         var failedTypes = [String]()
         let totalTypes = Double(typesToRead.count)
         for (index, sampleType) in typesToRead.enumerated() {
-            if Task.isCancelled || exportGeneration != generation {
-                self.isExporting = false
-                self.statusMessage = "Export cancelled."
-                return nil
-            }
+if Task.isCancelled {
+    self.isExporting = false
+    self.statusMessage = "Export cancelled."
+    return nil
+}
+if exportGeneration != generation {
+    return nil
+}
 
             // Strip the HK identifier prefix for a human-readable status line;
             // the raw identifier is what goes over the wire.
@@ -134,43 +137,63 @@ final class ExportViewModel: ObservableObject {
 
         self.statusMessage = "Streaming bytes to Home Lab..."
 
-        if Task.isCancelled || exportGeneration != generation {
-            self.isExporting = false
-            self.statusMessage = "Export cancelled."
-            return nil
-        }
+if Task.isCancelled {
+    self.isExporting = false
+    self.statusMessage = "Export cancelled."
+    return nil
+}
+if exportGeneration != generation {
+    return nil
+}
 
-        do {
-            let serverReply = try await client.upload(binaryData)
+do {
+    let serverReply = try await client.upload(binaryData)
 
-            if Task.isCancelled || exportGeneration != generation {
-                self.isExporting = false
-                self.statusMessage = "Export cancelled."
-                return nil
-            }
+    if Task.isCancelled {
+        self.isExporting = false
+        self.statusMessage = "Export cancelled."
+        return nil
+    }
+    if exportGeneration != generation {
+        return nil
+    }
+
+    self.statusMessage = "🚀 Success: \(serverReply)"
+    self.isExporting = false
+    return binaryData
 
             self.statusMessage = "🚀 Success: \(serverReply)"
             self.isExporting = false
             return binaryData
-        } catch let clientError as ExportClientError {
-            self.isExporting = false
-            self.statusMessage = "❌ \(clientError.localizedDescription)"
-            return nil
-        } catch let urlError as URLError {
-            // Network-layer failure (server down, unreachable host, cancelled, etc.)
-            self.isExporting = false
-            if urlError.code == .cancelled || Task.isCancelled {
-                self.statusMessage = "Export cancelled."
-            } else {
-                self.statusMessage = "❌ Network error: \(urlError.localizedDescription)"
-                print("Network error (\(urlError.code.rawValue)): \(urlError)")
-            }
-            return nil
-        } catch {
-            self.isExporting = false
-            self.statusMessage = "❌ Upload failed: \(error.localizedDescription)"
-            print("Upload error: \(error)")
-            return nil
+} catch let clientError as ExportClientError {
+    if exportGeneration != generation {
+        return nil
+    }
+    self.isExporting = false
+    self.statusMessage = "❌ \(clientError.localizedDescription)"
+    return nil
+} catch let urlError as URLError {
+    if exportGeneration != generation {
+        return nil
+    }
+    // Network-layer failure (server down, unreachable host, cancelled, etc.)
+    self.isExporting = false
+    if urlError.code == .cancelled || Task.isCancelled {
+        self.statusMessage = "Export cancelled."
+    } else {
+        self.statusMessage = "❌ Network error: \(urlError.localizedDescription)"
+        print("Network error (\(urlError.code.rawValue)): \(urlError)")
+    }
+    return nil
+} catch {
+    if exportGeneration != generation {
+        return nil
+    }
+    self.isExporting = false
+    self.statusMessage = "❌ Upload failed: \(error.localizedDescription)"
+    print("Upload error: \(error)")
+    return nil
+}
         }
     }
 }

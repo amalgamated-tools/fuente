@@ -37,9 +37,25 @@ func (s *HealthStore) InsertRecords(ctx context.Context, records []*pb.HealthRec
 
 	result := &InsertResult{}
 
+	existsQuery := "SELECT 1 FROM health_records WHERE uuid = ? LIMIT 1"
+	if s.db.Dialect == db.DialectPostgres {
+		existsQuery = "SELECT 1 FROM health_records WHERE uuid = $1 LIMIT 1"
+	}
+
 	for _, rec := range records {
-		if rec.GetUuid() == "" {
+		uuid := rec.GetUuid()
+		if uuid == "" {
 			continue
+		}
+
+		var exists int
+		err := tx.QueryRowContext(ctx, existsQuery, uuid).Scan(&exists)
+		if err == nil {
+			result.Skipped++
+			continue
+		}
+		if err != sql.ErrNoRows {
+			return nil, fmt.Errorf("check existing health record: %w", err)
 		}
 
 		sourceRevisionID, err := s.upsertSourceRevision(ctx, tx, rec.GetSourceRevision())

@@ -84,10 +84,12 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]int{
+	if err := json.NewEncoder(w).Encode(map[string]int{
 		"inserted": result.Inserted,
 		"skipped":  result.Skipped,
-	})
+	}); err != nil {
+		slog.ErrorContext(ctx, "Failed to write response", slog.Any("error", err))
+	}
 }
 
 // formatTimestamp renders a protobuf timestamp for logging, or "<unset>" if absent.
