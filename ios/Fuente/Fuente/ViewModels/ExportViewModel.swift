@@ -108,11 +108,7 @@ final class ExportViewModel: ObservableObject {
                 guard exportGeneration == generation, !Task.isCancelled else {
                     return cancelIfOwned(generation: generation)
                 }
-                // Map off the main actor: HealthRecordMapper is a pure,
-                // `nonisolated` transform, so a full history won't stall the UI.
-                let mapped = await Task.detached(priority: .userInitiated) {
-                    samples.compactMap(HealthRecordMapper.record(from:))
-                }.value
+                let mapped = samples.compactMap(HealthRecordMapper.record(from:))
                 allRecords.append(contentsOf: mapped)
             } catch {
                 Self.logger.error("Failed to fetch \(friendlyName): \(error.localizedDescription)")
