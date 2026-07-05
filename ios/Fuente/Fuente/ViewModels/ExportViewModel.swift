@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import Combine
 import HealthKit
 import SwiftProtobuf
 
@@ -137,34 +136,31 @@ if exportGeneration != generation {
 
         self.statusMessage = "Streaming bytes to Home Lab..."
 
-if Task.isCancelled {
-    self.isExporting = false
-    self.statusMessage = "Export cancelled."
-    return nil
-}
-if exportGeneration != generation {
-    return nil
-}
+        if exportGeneration != generation {
+            return nil
+        }
+        if Task.isCancelled {
+            self.isExporting = false
+            self.statusMessage = "Export cancelled."
+            return nil
+        }
 
-do {
-    let serverReply = try await client.upload(binaryData)
+        do {
+            let serverReply = try await client.upload(binaryData)
 
-    if Task.isCancelled {
-        self.isExporting = false
-        self.statusMessage = "Export cancelled."
-        return nil
-    }
-    if exportGeneration != generation {
-        return nil
-    }
+            if exportGeneration != generation {
+                return nil
+            }
+            if Task.isCancelled {
+                self.isExporting = false
+                self.statusMessage = "Export cancelled."
+                return nil
+            }
 
     self.statusMessage = "🚀 Success: \(serverReply)"
     self.isExporting = false
     return binaryData
 
-            self.statusMessage = "🚀 Success: \(serverReply)"
-            self.isExporting = false
-            return binaryData
 } catch let clientError as ExportClientError {
     if exportGeneration != generation {
         return nil
