@@ -108,6 +108,7 @@ final class ExportViewModel: ObservableObject {
                 }
                 allRecords.append(contentsOf: samples.compactMap(HealthRecordMapper.record(from:)))
             } catch {
+                Self.logger.error("Failed to fetch \(friendlyName): \(error.localizedDescription)")
                 failedTypes.append(friendlyName)
             }
 

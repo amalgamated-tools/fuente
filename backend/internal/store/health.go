@@ -194,15 +194,15 @@ func (s *HealthStore) buildHealthRecord(rec *pb.HealthRecord, sourceRevisionID, 
 		row.Unit = &u
 	}
 	if ts := rec.GetTimestamp(); ts != nil {
-		v := ts.AsTime().UTC().Format("2006-01-02T15:04:05Z")
+		v := ts.AsTime().UTC().Format("2006-01-02T15:04:05.999999999Z")
 		row.Timestamp = &v
 	}
 	if ts := rec.GetStartDate(); ts != nil {
-		v := ts.AsTime().UTC().Format("2006-01-02T15:04:05Z")
+		v := ts.AsTime().UTC().Format("2006-01-02T15:04:05.999999999Z")
 		row.StartDate = &v
 	}
 	if ts := rec.GetEndDate(); ts != nil {
-		v := ts.AsTime().UTC().Format("2006-01-02T15:04:05Z")
+		v := ts.AsTime().UTC().Format("2006-01-02T15:04:05.999999999Z")
 		row.EndDate = &v
 	}
 	if m := rec.GetMetadata(); len(m) > 0 {
@@ -318,11 +318,11 @@ func (s *HealthStore) insertWorkoutEvent(ctx context.Context, tx bun.Tx, workout
 		Type:      ev.GetType(),
 	}
 	if ts := ev.GetStartDate(); ts != nil {
-		v := ts.AsTime().UTC().Format("2006-01-02T15:04:05Z")
+		v := ts.AsTime().UTC().Format("2006-01-02T15:04:05.999999999Z")
 		row.StartDate = &v
 	}
 	if ts := ev.GetEndDate(); ts != nil {
-		v := ts.AsTime().UTC().Format("2006-01-02T15:04:05Z")
+		v := ts.AsTime().UTC().Format("2006-01-02T15:04:05.999999999Z")
 		row.EndDate = &v
 	}
 
