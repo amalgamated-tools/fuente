@@ -82,18 +82,12 @@ final class ExportViewModel: ObservableObject {
         var allRecords = [Health_HealthRecord]()
         var failedTypes = [String]()
         let totalTypes = Double(typesToRead.count)
-        for (index, sampleType) in typesToRead.enumerated() {
-if Task.isCancelled {
-    self.isExporting = false
-    self.statusMessage = "Export cancelled."
-    return nil
-}
-if exportGeneration != generation {
-    return nil
-}
 
-            // Strip the HK identifier prefix for a human-readable status line;
-            // the raw identifier is what goes over the wire.
+        for (index, sampleType) in typesToRead.enumerated() {
+            guard exportGeneration == generation, !Task.isCancelled else {
+                return cancelIfOwned(generation: generation)
+            }
+
             let friendlyName = sampleType.identifier
                 .replacingOccurrences(of: "HKQuantityTypeIdentifier", with: "")
                 .replacingOccurrences(of: "HKCategoryTypeIdentifier", with: "")
@@ -107,8 +101,11 @@ if exportGeneration != generation {
                 failedTypes.append(friendlyName)
             }
 
-            // Update fractional progress (e.g., 1/4 = 0.25, 2/4 = 0.50...)
             self.exportProgress = Double(index + 1) / totalTypes
+        }
+
+        guard exportGeneration == generation, !Task.isCancelled else {
+            return cancelIfOwned(generation: generation)
         }
 
         if !failedTypes.isEmpty {
@@ -119,7 +116,6 @@ if exportGeneration != generation {
 
         self.statusMessage = "Serializing to Protobuf format..."
 
-        // Construct the top-level Protobuf export payload
         var payload = Health_HealthExportPayload()
         payload.userID = Bundle.main.bundleIdentifier ?? "unknown"
         payload.records = allRecords
@@ -128,68 +124,58 @@ if exportGeneration != generation {
         do {
             binaryData = try payload.serializedData()
         } catch {
+            guard exportGeneration == generation else { return nil }
             self.isExporting = false
-            self.statusMessage = Task.isCancelled ? "Export cancelled." : "Protobuf serialization failed."
+            self.statusMessage = "Protobuf serialization failed."
             print("Serialization error: \(error)")
             return nil
         }
 
         self.statusMessage = "Streaming bytes to Home Lab..."
 
-        if exportGeneration != generation {
-            return nil
-        }
-        if Task.isCancelled {
-            self.isExporting = false
-            self.statusMessage = "Export cancelled."
-            return nil
+        guard exportGeneration == generation, !Task.isCancelled else {
+            return cancelIfOwned(generation: generation)
         }
 
         do {
             let serverReply = try await client.upload(binaryData)
 
-            if exportGeneration != generation {
-                return nil
+            guard exportGeneration == generation, !Task.isCancelled else {
+                return cancelIfOwned(generation: generation)
             }
-            if Task.isCancelled {
-                self.isExporting = false
+
+            self.statusMessage = "🚀 Success: \(serverReply)"
+            self.isExporting = false
+            return binaryData
+        } catch let clientError as ExportClientError {
+            guard exportGeneration == generation else { return nil }
+            self.isExporting = false
+            self.statusMessage = "❌ \(clientError.localizedDescription)"
+            return nil
+        } catch let urlError as URLError {
+            guard exportGeneration == generation else { return nil }
+            self.isExporting = false
+            if urlError.code == .cancelled || Task.isCancelled {
                 self.statusMessage = "Export cancelled."
-                return nil
+            } else {
+                self.statusMessage = "❌ Network error: \(urlError.localizedDescription)"
+                print("Network error (\(urlError.code.rawValue)): \(urlError)")
             }
-
-    self.statusMessage = "🚀 Success: \(serverReply)"
-    self.isExporting = false
-    return binaryData
-
-} catch let clientError as ExportClientError {
-    if exportGeneration != generation {
-        return nil
-    }
-    self.isExporting = false
-    self.statusMessage = "❌ \(clientError.localizedDescription)"
-    return nil
-} catch let urlError as URLError {
-    if exportGeneration != generation {
-        return nil
-    }
-    // Network-layer failure (server down, unreachable host, cancelled, etc.)
-    self.isExporting = false
-    if urlError.code == .cancelled || Task.isCancelled {
-        self.statusMessage = "Export cancelled."
-    } else {
-        self.statusMessage = "❌ Network error: \(urlError.localizedDescription)"
-        print("Network error (\(urlError.code.rawValue)): \(urlError)")
-    }
-    return nil
-} catch {
-    if exportGeneration != generation {
-        return nil
-    }
-    self.isExporting = false
-    self.statusMessage = "❌ Upload failed: \(error.localizedDescription)"
-    print("Upload error: \(error)")
-    return nil
-}
+            return nil
+        } catch {
+            guard exportGeneration == generation else { return nil }
+            self.isExporting = false
+            self.statusMessage = "❌ Upload failed: \(error.localizedDescription)"
+            print("Upload error: \(error)")
+            return nil
         }
+    }
+
+    private func cancelIfOwned(generation: UInt64) -> Data? {
+        guard exportGeneration == generation else { return nil }
+        self.isExporting = false
+        self.exportProgress = 0.0
+        self.statusMessage = "Export cancelled."
+        return nil
     }
 }
