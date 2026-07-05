@@ -9,14 +9,20 @@
 
 import Foundation
 import HealthKit
+import OSLog
 import SwiftProtobuf
 
 enum HealthRecordMapper {
 
+    private nonisolated static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.fuente", category: "Mapper")
+
     // Maps a single sample onto the wire model. Returns nil for sample kinds
     // Fuente doesn't understand or for quantity samples whose value is
     // incompatible with the preferred unit.
-    static func record(from sample: HKSample) -> Health_HealthRecord? {
+    //
+    // `nonisolated` so callers can run the (pure, deterministic) mapping off
+    // the main actor; the project defaults every declaration to `@MainActor`.
+    nonisolated static func record(from sample: HKSample) -> Health_HealthRecord? {
         var record = Health_HealthRecord()
         record.type = sample.sampleType.identifier
         record.uuid = sample.uuid.uuidString
@@ -44,7 +50,7 @@ enum HealthRecordMapper {
             // Guard against a unit/quantity mismatch, which would make
             // doubleValue(for:) throw an uncatchable ObjC exception.
             guard quantitySample.quantity.is(compatibleWith: unit) else {
-                print("⚠️ Skipping \(quantitySample.quantityType.identifier): value not compatible with unit \(unit.unitString)")
+                Self.logger.debug("Skipping \(quantitySample.quantityType.identifier, privacy: .public): value not compatible with unit \(unit.unitString, privacy: .public)")
                 return nil
             }
             record.unit = unit.unitString
@@ -66,7 +72,7 @@ enum HealthRecordMapper {
     }
 
     // Safely assign corresponding scientific units to prevent runtime app panics
-    static func preferredUnit(for type: HKQuantityType) -> HKUnit {
+    nonisolated static func preferredUnit(for type: HKQuantityType) -> HKUnit {
         switch type.identifier {
         // Frequencies: beats/breaths per minute.
         case HKQuantityTypeIdentifier.heartRate.rawValue,
@@ -173,7 +179,7 @@ enum HealthRecordMapper {
     }
 
     // Maps HKSourceRevision provenance onto the Protobuf message.
-    static func sourceRevision(from revision: HKSourceRevision) -> Health_SourceRevision {
+    nonisolated static func sourceRevision(from revision: HKSourceRevision) -> Health_SourceRevision {
         var source = Health_SourceRevision()
         source.name = revision.source.name
         source.bundleIdentifier = revision.source.bundleIdentifier
@@ -184,7 +190,7 @@ enum HealthRecordMapper {
     }
 
     // Maps HKDevice hardware details onto the Protobuf message.
-    static func deviceInfo(from device: HKDevice) -> Health_Device {
+    nonisolated static func deviceInfo(from device: HKDevice) -> Health_Device {
         var info = Health_Device()
         info.name = device.name ?? ""
         info.manufacturer = device.manufacturer ?? ""
@@ -198,7 +204,7 @@ enum HealthRecordMapper {
     }
 
     // Maps an HKWorkout and its aggregate statistics onto the Protobuf message.
-    static func workoutInfo(from workout: HKWorkout) -> Health_Workout {
+    nonisolated static func workoutInfo(from workout: HKWorkout) -> Health_Workout {
         var info = Health_Workout()
         info.activityType = UInt64(workout.workoutActivityType.rawValue)
         info.duration = workout.duration
@@ -234,7 +240,7 @@ enum HealthRecordMapper {
 
     // Reads a summed workout statistic via the iOS 18+ statistics(for:) API,
     // replacing the deprecated HKWorkout total* accessors.
-    private static func workoutSum(_ workout: HKWorkout, _ identifier: HKQuantityTypeIdentifier, unit: HKUnit) -> Double? {
+    private nonisolated static func workoutSum(_ workout: HKWorkout, _ identifier: HKQuantityTypeIdentifier, unit: HKUnit) -> Double? {
         guard let type = HKQuantityType.quantityType(forIdentifier: identifier),
               let sum = workout.statistics(for: type)?.sumQuantity() else {
             return nil
@@ -246,9 +252,9 @@ enum HealthRecordMapper {
     // string. NSNumber booleans become "true"/"false" (not "0"/"1"), other
     // numbers use their plain string value, and dates use ISO 8601 so
     // downstream consumers get a stable, locale-independent format.
-    private static let metadataDateFormatter = ISO8601DateFormatter()
+    private nonisolated(unsafe) static let metadataDateFormatter = ISO8601DateFormatter()
 
-    static func stringifyMetadataValue(_ value: Any) -> String {
+    nonisolated static func stringifyMetadataValue(_ value: Any) -> String {
         switch value {
         case let string as String:
             return string

@@ -107,7 +107,12 @@ final class ExportViewModel: ObservableObject {
                 guard exportGeneration == generation, !Task.isCancelled else {
                     return cancelIfOwned(generation: generation)
                 }
-                allRecords.append(contentsOf: samples.compactMap(HealthRecordMapper.record(from:)))
+                // Map off the main actor: HealthRecordMapper is a pure,
+                // `nonisolated` transform, so a full history won't stall the UI.
+                let mapped = await Task.detached(priority: .userInitiated) {
+                    samples.compactMap(HealthRecordMapper.record(from:))
+                }.value
+                allRecords.append(contentsOf: mapped)
             } catch {
                 Self.logger.error("Failed to fetch \(friendlyName): \(error.localizedDescription)")
                 failedTypes.append(friendlyName)
@@ -129,13 +134,19 @@ final class ExportViewModel: ObservableObject {
 
         self.statusMessage = "Serializing to Protobuf format..."
 
-        var payload = Health_HealthExportPayload()
-        payload.userID = Bundle.main.bundleIdentifier ?? "unknown"
-        payload.records = allRecords
+        // Assemble and serialize off the main actor — for a full export this is
+        // the largest single chunk of CPU work and would otherwise block the UI.
+        let records = allRecords
+        let userID = Bundle.main.bundleIdentifier ?? "unknown"
 
         let binaryData: Data
         do {
-            binaryData = try payload.serializedData()
+            binaryData = try await Task.detached(priority: .userInitiated) {
+                var payload = Health_HealthExportPayload()
+                payload.userID = userID
+                payload.records = records
+                return try payload.serializedData()
+            }.value
         } catch {
             guard exportGeneration == generation else { return nil }
             self.isExporting = false
