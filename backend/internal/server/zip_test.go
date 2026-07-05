@@ -64,7 +64,7 @@ func buildZipUpload(t *testing.T, fileContentType string) (*bytes.Buffer, string
 }
 
 func TestHandleZipImport_RejectsNonPost(t *testing.T) {
-	h := NewHealthHandler()
+	h := NewHealthHandler(nil)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/tracks/ingest", nil)
 	rr := httptest.NewRecorder()
 
@@ -85,7 +85,7 @@ func TestHandleZipImport_MissingFile(t *testing.T) {
 		t.Fatalf("failed to close writer: %v", err)
 	}
 
-	h := NewHealthHandler()
+	h := NewHealthHandler(nil)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tracks/ingest", &formBuf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	rr := httptest.NewRecorder()
@@ -100,7 +100,7 @@ func TestHandleZipImport_MissingFile(t *testing.T) {
 func TestHandleZipImport_InvalidContentType(t *testing.T) {
 	body, contentType := buildZipUpload(t, "text/plain")
 
-	h := NewHealthHandler()
+	h := NewHealthHandler(nil)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tracks/ingest", body)
 	req.Header.Set("Content-Type", contentType)
 	rr := httptest.NewRecorder()
@@ -118,7 +118,7 @@ func TestHandleZipImport_ValidZip(t *testing.T) {
 		t.Run(ct, func(t *testing.T) {
 			body, contentType := buildZipUpload(t, ct)
 
-			h := NewHealthHandler()
+			h := NewHealthHandler(nil)
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/tracks/ingest", body)
 			req.Header.Set("Content-Type", contentType)
 			rr := httptest.NewRecorder()

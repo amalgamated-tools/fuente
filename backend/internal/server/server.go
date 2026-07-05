@@ -12,6 +12,7 @@ import (
 	"github.com/amalgamated-tools/fuente/internal/db"
 	"github.com/amalgamated-tools/fuente/internal/otel"
 	"github.com/amalgamated-tools/fuente/internal/server/middleware"
+	"github.com/amalgamated-tools/fuente/internal/store"
 	"github.com/justinas/alice"
 )
 
@@ -71,7 +72,8 @@ func NewServer(ctx context.Context, opts ...ServerOption) (*Server, error) {
 		})
 	}
 
-	s.healthHandler = NewHealthHandler()
+	healthStore := store.NewHealthStore(s.DB)
+	s.healthHandler = NewHealthHandler(healthStore)
 
 	s.setupRoutes()
 	return s, nil
