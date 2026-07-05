@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
-    @StateObject private var hkManager = HealthKitManager()
+    @StateObject private var viewModel = ExportViewModel()
     
     var body: some View {
         VStack(spacing: 25) {
@@ -13,7 +13,7 @@ struct ContentView: View {
                 .font(.largeTitle)
                 .bold()
             
-            Text(hkManager.statusMessage)
+            Text(viewModel.statusMessage)
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -21,9 +21,9 @@ struct ContentView: View {
             
             Spacer()
             
-            if !hkManager.isAuthorized {
+            if !viewModel.isAuthorized {
                 Button(action: {
-                    Task { await hkManager.requestAuthorization() }
+                    Task { await viewModel.requestAuthorization() }
                 }) {
                     Text("Grant Health Permissions")
                         .bold()
@@ -34,22 +34,22 @@ struct ContentView: View {
                         .cornerRadius(12)
                 }
             } else {
-                if hkManager.isExporting {
+                if viewModel.isExporting {
                     VStack(spacing: 16) {
                         VStack(spacing: 10) {
                             // Native filled horizontal progress bar
-                            ProgressView(value: hkManager.exportProgress, total: 1.0)
+                            ProgressView(value: viewModel.exportProgress, total: 1.0)
                                 .progressViewStyle(.linear)
                                 .tint(.green)
                                 .frame(width: 250)
                             
-                            Text(hkManager.statusMessage)
+                            Text(viewModel.statusMessage)
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
                         
                         Button(action: {
-                            hkManager.cancelExport()
+                            viewModel.cancelExport()
                         }) {
                             Text("Cancel")
                                 .bold()
@@ -62,7 +62,7 @@ struct ContentView: View {
                     }
                 } else {
                     Button(action: {
-                        hkManager.startExport()
+                        viewModel.startExport()
                     }) {
                         Text("Stream to Home Lab Backend")
                             .bold()
@@ -77,7 +77,7 @@ struct ContentView: View {
             
             #if DEBUG
             Button(action: {
-                Task { await hkManager.seedSampleData() }
+                Task { await viewModel.seedSampleData() }
             }) {
                 Text("Seed Sample Data (Debug)")
                     .font(.footnote)
@@ -88,7 +88,7 @@ struct ContentView: View {
                     .foregroundColor(.white)
                     .cornerRadius(12)
             }
-            .disabled(hkManager.isExporting)
+            .disabled(viewModel.isExporting)
             #endif
         }
         .padding(30)

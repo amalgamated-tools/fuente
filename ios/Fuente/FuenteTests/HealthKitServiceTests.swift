@@ -1,10 +1,10 @@
 //
-//  HealthKitManagerTests.swift
+//  HealthKitServiceTests.swift
 //  FuenteTests
 //
-//  Covers the pure-configuration and initial-state behaviour of
-//  HealthKitManager that can be exercised without a live HealthKit store or
-//  granted authorization (queries against the store are not tested here).
+//  Covers the pure-configuration behaviour of HealthKitService that can be
+//  exercised without a live HealthKit store or granted authorization
+//  (queries against the store are not tested here).
 //
 
 import Foundation
@@ -12,51 +12,40 @@ import HealthKit
 import Testing
 @testable import Fuente
 
-@MainActor
-struct HealthKitManagerTests {
-
-    // A freshly created manager should advertise the "Ready" idle state.
-    @Test func initialPublishedStateIsIdle() {
-        let manager = HealthKitManager()
-
-        #expect(manager.isAuthorized == false)
-        #expect(manager.isExporting == false)
-        #expect(manager.exportProgress == 0.0)
-        #expect(manager.statusMessage == "Ready")
-    }
+struct HealthKitServiceTests {
 
     // DEBUG builds cap samples for fast iteration; Release builds have no cap.
     @Test func debugSampleLimitIsCapped() {
-        let manager = HealthKitManager()
+        let service = HealthKitService()
 
 #if DEBUG
-        #expect(manager.sampleLimit == 10)
+        #expect(service.sampleLimit == 10)
 #else
-        #expect(manager.sampleLimit == nil)
+        #expect(service.sampleLimit == nil)
 #endif
     }
 
     // The configured type lists should be non-empty and free of duplicates so
     // authorization and export request exactly one entry per data type.
     @Test func configuredTypeListsHaveNoDuplicates() {
-        let manager = HealthKitManager()
+        let service = HealthKitService()
 
-        #expect(!manager.fullQuantityTypes.isEmpty)
-        #expect(!manager.fullCategoryTypes.isEmpty)
-        #expect(Set(manager.fullQuantityTypes).count == manager.fullQuantityTypes.count)
-        #expect(Set(manager.fullCategoryTypes).count == manager.fullCategoryTypes.count)
+        #expect(!service.fullQuantityTypes.isEmpty)
+        #expect(!service.fullCategoryTypes.isEmpty)
+        #expect(Set(service.fullQuantityTypes).count == service.fullQuantityTypes.count)
+        #expect(Set(service.fullCategoryTypes).count == service.fullCategoryTypes.count)
     }
 
     // typesToRead must resolve every configured identifier plus the workout
     // type, so we request permission for exactly what export later queries.
     @Test func typesToReadCoversQuantityCategoryAndWorkout() {
-        let manager = HealthKitManager()
-        let types = manager.typesToRead
+        let service = HealthKitService()
+        let types = service.typesToRead
 
-        let expectedQuantity = manager.fullQuantityTypes.compactMap {
+        let expectedQuantity = service.fullQuantityTypes.compactMap {
             HKQuantityType.quantityType(forIdentifier: $0)
         }
-        let expectedCategory = manager.fullCategoryTypes.compactMap {
+        let expectedCategory = service.fullCategoryTypes.compactMap {
             HKCategoryType.categoryType(forIdentifier: $0)
         }
 
@@ -75,8 +64,8 @@ struct HealthKitManagerTests {
 
     // Spot-check a few representative identifiers that the app depends on.
     @Test func typesToReadContainsKeyIdentifiers() throws {
-        let manager = HealthKitManager()
-        let types = manager.typesToRead
+        let service = HealthKitService()
+        let types = service.typesToRead
 
         let heartRate = try #require(HKQuantityType.quantityType(forIdentifier: .heartRate))
         let stepCount = try #require(HKQuantityType.quantityType(forIdentifier: .stepCount))
