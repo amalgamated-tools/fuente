@@ -88,7 +88,7 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 		"inserted": result.Inserted,
 		"skipped":  result.Skipped,
 	}); err != nil {
-		slog.ErrorContext(ctx, "Failed to write response", slog.Any("error", err))
+		slog.ErrorContext(ctx, "❌ Failed to write response", slog.Any("error", err))
 	}
 }
 
@@ -132,7 +132,7 @@ func logRecord(ctx context.Context, n int, record *pb.HealthRecord) {
 	}
 	if src := record.GetSourceRevision(); src != nil {
 		slog.InfoContext(ctx,
-			"Source revision",
+			"📱 Source revision",
 			slog.String("uuid", record.GetUuid()),
 			slog.String("name", src.GetName()),
 			slog.String("bundle_identifier", src.GetBundleIdentifier()),
@@ -142,7 +142,7 @@ func logRecord(ctx context.Context, n int, record *pb.HealthRecord) {
 	}
 	if dev := record.GetDevice(); dev != nil {
 		slog.InfoContext(ctx,
-			"Device",
+			"⌚ Device",
 			slog.String("uuid", record.GetUuid()),
 			slog.String("name", dev.GetName()),
 			slog.String("manufacturer", dev.GetManufacturer()),
@@ -161,12 +161,12 @@ func logRecord(ctx context.Context, n int, record *pb.HealthRecord) {
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			slog.InfoContext(ctx, "Metadata", slog.String("uuid", record.GetUuid()), slog.String("key", k), slog.String("value", meta[k]))
+			slog.InfoContext(ctx, "🏷 Metadata", slog.String("uuid", record.GetUuid()), slog.String("key", k), slog.String("value", meta[k]))
 		}
 	}
 	if w := record.GetWorkout(); w != nil {
 		slog.InfoContext(ctx,
-			"Workout",
+			"🏋 Workout",
 			slog.String("uuid", record.GetUuid()),
 			slog.Int("activity_type", int(w.GetActivityType())),
 			slog.Float64("duration_seconds", w.GetDuration()),

@@ -127,7 +127,10 @@ func TestStreamHealthData_CrossRequestDedup(t *testing.T) {
 			},
 		},
 	}
-	body, _ := proto.Marshal(payload)
+	body, err := proto.Marshal(payload)
+	if err != nil {
+		t.Fatalf("failed to marshal payload: %v", err)
+	}
 
 	// First request
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tracks/stream", bytes.NewReader(body))
@@ -192,7 +195,10 @@ func TestStreamHealthData_WithSourceAndDevice(t *testing.T) {
 			},
 		},
 	}
-	body, _ := proto.Marshal(payload)
+	body, err := proto.Marshal(payload)
+	if err != nil {
+		t.Fatalf("failed to marshal payload: %v", err)
+	}
 
 	h := setupTestHandler(t)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tracks/stream", bytes.NewReader(body))
@@ -204,7 +210,9 @@ func TestStreamHealthData_WithSourceAndDevice(t *testing.T) {
 	}
 
 	var resp map[string]int
-	json.NewDecoder(rr.Body).Decode(&resp)
+	if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
 	if resp["inserted"] != 1 {
 		t.Fatalf("expected 1 inserted, got %d", resp["inserted"])
 	}
