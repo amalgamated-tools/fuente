@@ -10,10 +10,13 @@
 
 import Foundation
 import HealthKit
+import OSLog
 import SwiftProtobuf
 
 @MainActor
 final class ExportViewModel: ObservableObject {
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.fuente", category: "Export")
+
     @Published var isAuthorized = false
     @Published var isExporting = false
     @Published var statusMessage = "Ready"
@@ -100,6 +103,9 @@ final class ExportViewModel: ObservableObject {
 
             do {
                 let samples = try await healthKit.fetchSamples(for: sampleType)
+                guard exportGeneration == generation, !Task.isCancelled else {
+                    return cancelIfOwned(generation: generation)
+                }
                 allRecords.append(contentsOf: samples.compactMap(HealthRecordMapper.record(from:)))
             } catch {
                 failedTypes.append(friendlyName)
@@ -132,7 +138,7 @@ final class ExportViewModel: ObservableObject {
             guard exportGeneration == generation else { return nil }
             self.isExporting = false
             self.statusMessage = "Protobuf serialization failed."
-            print("Serialization error: \(error)")
+            Self.logger.error("Serialization error: \(error.localizedDescription)")
             return nil
         }
 
@@ -164,14 +170,14 @@ final class ExportViewModel: ObservableObject {
                 self.statusMessage = "Export cancelled."
             } else {
                 self.statusMessage = "❌ Network error: \(urlError.localizedDescription)"
-                print("Network error (\(urlError.code.rawValue)): \(urlError)")
+                Self.logger.error("Network error (\(urlError.code.rawValue)): \(urlError.localizedDescription)")
             }
             return nil
         } catch {
             guard exportGeneration == generation else { return nil }
             self.isExporting = false
             self.statusMessage = "❌ Upload failed: \(error.localizedDescription)"
-            print("Upload error: \(error)")
+            Self.logger.error("Upload error: \(error.localizedDescription)")
             return nil
         }
     }
