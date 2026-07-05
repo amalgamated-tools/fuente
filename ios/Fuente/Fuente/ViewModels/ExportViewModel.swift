@@ -78,11 +78,10 @@ final class ExportViewModel: ObservableObject {
         self.isExporting = true
         self.exportProgress = 0.0
 
-        let typesToRead = healthKit.typesToRead
+        let typesToRead = healthKit.typesToRead.sorted { $0.identifier < $1.identifier }
         var allRecords = [Health_HealthRecord]()
         var failedTypes = [String]()
         let totalTypes = Double(typesToRead.count)
-
         for (index, sampleType) in typesToRead.enumerated() {
             if Task.isCancelled {
                 self.isExporting = false
@@ -134,11 +133,25 @@ final class ExportViewModel: ObservableObject {
 
         self.statusMessage = "Streaming bytes to Home Lab..."
 
+        if Task.isCancelled {
+            self.isExporting = false
+            self.statusMessage = "Export cancelled."
+            return nil
+        }
+
         do {
             let serverReply = try await client.upload(binaryData)
+
+            if Task.isCancelled {
+                self.isExporting = false
+                self.statusMessage = "Export cancelled."
+                return nil
+            }
+
             self.statusMessage = "🚀 Success: \(serverReply)"
             self.isExporting = false
             return binaryData
+        }
         } catch let clientError as ExportClientError {
             self.isExporting = false
             self.statusMessage = "❌ \(clientError.localizedDescription)"

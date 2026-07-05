@@ -69,6 +69,12 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
+	if h.store == nil {
+		slog.ErrorContext(ctx, "Health store not configured")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
 	result, err := h.store.InsertRecords(ctx, records)
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to persist records", slog.Any("error", err))
