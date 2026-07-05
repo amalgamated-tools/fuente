@@ -69,9 +69,12 @@ final class ExportViewModel: ObservableObject {
         }
     }
 
-    // Cancels an in-flight export; the task itself resets UI state on exit.
+    // Cancels an in-flight export and resets UI state immediately.
     func cancelExport() {
         exportTask?.cancel()
+        self.isExporting = false
+        self.exportProgress = 0.0
+        self.statusMessage = "Export cancelled."
     }
 
     func exportAllData(generation: UInt64) async -> Data? {

@@ -169,7 +169,7 @@ func (s *HealthStore) InsertRecords(ctx context.Context, records []*pb.HealthRec
 
 	slog.InfoContext(ctx, "✅ Records persisted",
 		slog.Int("inserted", result.Inserted),
-		slog.Int("skipped_duplicates", result.Skipped),
+		slog.Int("skipped", result.Skipped),
 	)
 
 	return result, nil
