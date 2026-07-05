@@ -116,7 +116,10 @@ func (s *HealthStore) InsertRecords(ctx context.Context, records []*pb.HealthRec
 				return fmt.Errorf("insert health record: %w", err)
 			}
 
-			rows, _ := res.RowsAffected()
+			rows, err := res.RowsAffected()
+			if err != nil {
+				return fmt.Errorf("check rows affected: %w", err)
+			}
 			if rows == 0 {
 				result.Skipped++
 				continue
@@ -327,8 +330,5 @@ func (s *HealthStore) insertWorkoutEvent(ctx context.Context, tx bun.Tx, workout
 }
 
 func strPtr(s string) *string {
-	if s == "" {
-		return nil
-	}
 	return &s
 }
