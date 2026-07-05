@@ -17,6 +17,12 @@ WHERE name IS NULL
    OR local_identifier IS NULL
    OR udi_device_identifier IS NULL;
 
+DELETE FROM devices
+WHERE id NOT IN (
+  SELECT MIN(id) FROM devices
+  GROUP BY name, manufacturer, model, hardware_version, firmware_version, software_version, local_identifier, udi_device_identifier
+);
+
 CREATE UNIQUE INDEX idx_devices_unique
   ON devices(name, manufacturer, model, hardware_version, firmware_version, software_version, local_identifier, udi_device_identifier);
 

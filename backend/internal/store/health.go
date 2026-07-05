@@ -107,11 +107,7 @@ func (s *HealthStore) InsertRecords(ctx context.Context, records []*pb.HealthRec
 			}
 
 			if err := s.insertRecord(ctx, tx, rec, result); err != nil {
-				slog.WarnContext(ctx, "⚠️ Failed to insert record, skipping",
-					slog.String("uuid", uuid),
-					slog.Any("error", err),
-				)
-				result.Skipped++
+				return fmt.Errorf("record %s: %w", uuid, err)
 			}
 		}
 		return nil
