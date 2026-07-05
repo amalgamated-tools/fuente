@@ -108,7 +108,7 @@ final class ExportViewModel: ObservableObject {
 
         // Construct the top-level Protobuf export payload
         var payload = Health_HealthExportPayload()
-        payload.userID = "pat-v" // Replace with dynamic user config or device ID later
+        payload.userID = Bundle.main.bundleIdentifier ?? "unknown"
         payload.records = allRecords
 
         let binaryData: Data
