@@ -101,17 +101,6 @@ func (s *HealthStore) InsertRecords(ctx context.Context, records []*pb.HealthRec
 		for _, rec := range records {
 			uuid := rec.GetUuid()
 			if uuid == "" {
-				continue
-			}
-
-			exists, err := tx.NewSelect().
-				TableExpr("health_records").
-				Where("uuid = ?", uuid).
-				Exists(ctx)
-			if err != nil {
-				return fmt.Errorf("check existing health record: %w", err)
-			}
-			if exists {
 				result.Skipped++
 				continue
 			}

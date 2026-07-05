@@ -109,6 +109,7 @@ final class ExportViewModel: ObservableObject {
         }
 
         if !failedTypes.isEmpty {
+            guard exportGeneration == generation else { return nil }
             self.isExporting = false
             self.statusMessage = "Export aborted — failed to read: \(failedTypes.joined(separator: ", "))"
             return nil
