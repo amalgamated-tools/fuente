@@ -10,6 +10,12 @@
 import Foundation
 import HealthKit
 
+protocol HealthKitServiceProtocol {
+    var typesToRead: Set<HKSampleType> { get }
+    func requestAuthorization() async throws
+    func fetchSamples(for sampleType: HKSampleType) async throws -> [HKSample]
+}
+
 enum HealthKitServiceError: LocalizedError {
     case healthDataUnavailable
     case queryFailed(type: String, underlying: Error)
@@ -24,7 +30,7 @@ enum HealthKitServiceError: LocalizedError {
     }
 }
 
-final class HealthKitService {
+final class HealthKitService: HealthKitServiceProtocol {
     let healthStore = HKHealthStore()
 
     // Max samples fetched per HealthKit type. Capped in DEBUG builds for fast

@@ -23,14 +23,14 @@ final class ExportViewModel: ObservableObject {
     @Published var statusMessage = "Ready"
     @Published var exportProgress: Double = 0.0 // Tracks between 0.0 and 1.0
 
-    let healthKit: HealthKitService
-    let client: ExportClient
+    let healthKit: any HealthKitServiceProtocol
+    let client: any ExportClientProtocol
 
     // Holds the in-flight export so it can be cancelled from the UI.
     private var exportTask: Task<Void, Never>?
     private var exportGeneration: UInt64 = 0
 
-    init(healthKit: HealthKitService = HealthKitService(), client: ExportClient = ExportClient()) {
+    init(healthKit: any HealthKitServiceProtocol = HealthKitService(), client: any ExportClientProtocol = ExportClient()) {
         self.healthKit = healthKit
         self.client = client
     }
@@ -49,8 +49,9 @@ final class ExportViewModel: ObservableObject {
 
     #if DEBUG
     func seedSampleData() async {
+        guard let service = healthKit as? HealthKitService else { return }
         do {
-            let count = try await healthKit.seedSampleData()
+            let count = try await service.seedSampleData()
             self.statusMessage = "✅ Seeded \(count) sample records."
         } catch let error as HealthKitServiceError {
             self.statusMessage = error.localizedDescription

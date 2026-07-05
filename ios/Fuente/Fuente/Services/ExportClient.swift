@@ -9,6 +9,10 @@
 
 import Foundation
 
+protocol ExportClientProtocol {
+    func upload(_ payload: Data) async throws -> String
+}
+
 enum ExportClientError: LocalizedError {
     case invalidResponse
     case serverRejected(statusCode: Int)
@@ -23,7 +27,7 @@ enum ExportClientError: LocalizedError {
     }
 }
 
-struct ExportClient {
+struct ExportClient: ExportClientProtocol {
     // The Simulator shares the Mac's network, so localhost reaches the
     // host directly. A physical device must use the Mac's LAN IP.
     static var defaultEndpoint: URL {

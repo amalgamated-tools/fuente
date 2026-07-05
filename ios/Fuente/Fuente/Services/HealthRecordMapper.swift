@@ -252,8 +252,6 @@ enum HealthRecordMapper {
     // string. NSNumber booleans become "true"/"false" (not "0"/"1"), other
     // numbers use their plain string value, and dates use ISO 8601 so
     // downstream consumers get a stable, locale-independent format.
-    private nonisolated(unsafe) static let metadataDateFormatter = ISO8601DateFormatter()
-
     nonisolated static func stringifyMetadataValue(_ value: Any) -> String {
         switch value {
         case let string as String:
@@ -265,7 +263,8 @@ enum HealthRecordMapper {
             }
             return number.stringValue
         case let date as Date:
-            return metadataDateFormatter.string(from: date)
+            let formatter = ISO8601DateFormatter()
+            return formatter.string(from: date)
         default:
             return String(describing: value)
         }
