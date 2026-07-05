@@ -164,9 +164,7 @@ final class ExportViewModel: ObservableObject {
         do {
             let serverReply = try await client.upload(binaryData)
 
-            guard exportGeneration == generation, !Task.isCancelled else {
-                return cancelIfOwned(generation: generation)
-            }
+            guard exportGeneration == generation else { return nil }
 
             self.statusMessage = "🚀 Success: \(serverReply)"
             self.isExporting = false
