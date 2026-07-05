@@ -32,7 +32,10 @@ struct ExportClient {
         #else
         let host = "192.168.1.251" // <-- Swap this with your actual ipconfig output!
         #endif
-        return URL(string: "http://\(host):8080/api/v1/tracks/stream")!
+        guard let url = URL(string: "http://\(host):8080/api/v1/tracks/stream") else {
+            fatalError("Invalid endpoint URL — check ExportClient.defaultEndpoint")
+        }
+        return url
     }
 
     var endpoint: URL = ExportClient.defaultEndpoint

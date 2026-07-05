@@ -75,6 +75,7 @@ final class ExportViewModel: ObservableObject {
     }
 
     func exportAllData(generation: UInt64) async -> Data? {
+        guard exportGeneration == generation else { return nil }
         self.isExporting = true
         self.exportProgress = 0.0
 

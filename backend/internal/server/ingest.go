@@ -31,11 +31,11 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	slog.InfoContext(ctx, "Incoming health data payload received")
+	slog.InfoContext(ctx, "📥 Incoming health data payload received")
 
 	defer func() {
 		if err := r.Body.Close(); err != nil {
-			slog.ErrorContext(ctx, "Failed to close request body", slog.Any("error", err))
+			slog.ErrorContext(ctx, "❌ Failed to close request body", slog.Any("error", err))
 		}
 	}()
 
@@ -48,20 +48,20 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 			http.Error(w, "Payload too large", http.StatusRequestEntityTooLarge)
 			return
 		}
-		slog.ErrorContext(ctx, "Failed to read request body", slog.Any("error", err))
+		slog.ErrorContext(ctx, "❌ Failed to read request body", slog.Any("error", err))
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
 	var payload pb.HealthExportPayload
 	if err := proto.Unmarshal(body, &payload); err != nil {
-		slog.ErrorContext(ctx, "Failed to unmarshal protobuf payload", slog.Any("error", err))
+		slog.ErrorContext(ctx, "❌ Failed to unmarshal protobuf payload", slog.Any("error", err))
 		http.Error(w, "Bad request: invalid protobuf format", http.StatusBadRequest)
 		return
 	}
 
 	records := payload.GetRecords()
-	slog.InfoContext(ctx, "Parsed payload", slog.Int("records_total", len(records)))
+	slog.InfoContext(ctx, "✅ Parsed payload", slog.Int("records_total", len(records)))
 
 	if slog.Default().Enabled(ctx, slog.LevelDebug) {
 		for i, record := range records {
@@ -70,14 +70,14 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 	}
 
 	if h.store == nil {
-		slog.ErrorContext(ctx, "Health store not configured")
+		slog.ErrorContext(ctx, "❌ Health store not configured")
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
 	result, err := h.store.InsertRecords(ctx, records)
 	if err != nil {
-		slog.ErrorContext(ctx, "Failed to persist records", slog.Any("error", err))
+		slog.ErrorContext(ctx, "❌ Failed to persist records", slog.Any("error", err))
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}

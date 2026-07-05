@@ -101,26 +101,12 @@ func (s *HealthStore) InsertRecords(ctx context.Context, records []*pb.HealthRec
 		for _, rec := range records {
 			uuid := rec.GetUuid()
 			if uuid == "" {
+				slog.WarnContext(ctx, "⚠️ Record missing UUID, skipping", slog.String("type", rec.GetType()))
 				result.Skipped++
 				continue
 			}
 
-			sourceRevisionID, err := s.upsertSourceRevision(ctx, tx, rec.GetSourceRevision())
-			if err != nil {
-				return fmt.Errorf("upsert source revision: %w", err)
-			}
-
-			deviceID, err := s.insertDevice(ctx, tx, rec.GetDevice())
-			if err != nil {
-				return fmt.Errorf("insert device: %w", err)
-			}
-
-			workoutID, err := s.insertWorkout(ctx, tx, rec.GetWorkout())
-			if err != nil {
-				return fmt.Errorf("insert workout: %w", err)
-			}
-
-			row := s.buildHealthRecord(rec, sourceRevisionID, deviceID, workoutID)
+			row := s.buildHealthRecord(rec, nil, nil, nil)
 
 			res, err := tx.NewInsert().
 				Model(&row).
@@ -131,11 +117,49 @@ func (s *HealthStore) InsertRecords(ctx context.Context, records []*pb.HealthRec
 			}
 
 			rows, _ := res.RowsAffected()
-			if rows > 0 {
-				result.Inserted++
-			} else {
+			if rows == 0 {
 				result.Skipped++
+				continue
 			}
+
+			sourceRevisionID, err := s.upsertSourceRevision(ctx, tx, rec.GetSourceRevision())
+			if err != nil {
+				return fmt.Errorf("upsert source revision: %w", err)
+			}
+
+			deviceID, err := s.upsertDevice(ctx, tx, rec.GetDevice())
+			if err != nil {
+				return fmt.Errorf("upsert device: %w", err)
+			}
+
+			workoutID, err := s.insertWorkout(ctx, tx, rec.GetWorkout())
+			if err != nil {
+				return fmt.Errorf("insert workout: %w", err)
+			}
+
+			if sourceRevisionID != nil || deviceID != nil || workoutID != nil {
+				_, err = tx.NewUpdate().
+					TableExpr("health_records").
+					Where("uuid = ?", uuid).
+					Apply(func(q *bun.UpdateQuery) *bun.UpdateQuery {
+						if sourceRevisionID != nil {
+							q = q.Set("source_revision_id = ?", *sourceRevisionID)
+						}
+						if deviceID != nil {
+							q = q.Set("device_id = ?", *deviceID)
+						}
+						if workoutID != nil {
+							q = q.Set("workout_id = ?", *workoutID)
+						}
+						return q
+					}).
+					Exec(ctx)
+				if err != nil {
+					return fmt.Errorf("update health record FKs: %w", err)
+				}
+			}
+
+			result.Inserted++
 		}
 		return nil
 	})
@@ -143,7 +167,7 @@ func (s *HealthStore) InsertRecords(ctx context.Context, records []*pb.HealthRec
 		return nil, err
 	}
 
-	slog.InfoContext(ctx, "Records persisted",
+	slog.InfoContext(ctx, "✅ Records persisted",
 		slog.Int("inserted", result.Inserted),
 		slog.Int("skipped_duplicates", result.Skipped),
 	)
@@ -215,7 +239,7 @@ func (s *HealthStore) upsertSourceRevision(ctx context.Context, tx bun.Tx, src *
 	return &row.ID, nil
 }
 
-func (s *HealthStore) insertDevice(ctx context.Context, tx bun.Tx, dev *pb.Device) (*int64, error) {
+func (s *HealthStore) upsertDevice(ctx context.Context, tx bun.Tx, dev *pb.Device) (*int64, error) {
 	if dev == nil {
 		return nil, nil
 	}
@@ -242,6 +266,8 @@ func (s *HealthStore) insertDevice(ctx context.Context, tx bun.Tx, dev *pb.Devic
 
 	_, err := tx.NewInsert().
 		Model(&row).
+		On("CONFLICT (name, manufacturer, model, hardware_version, firmware_version, software_version, local_identifier, udi_device_identifier) DO UPDATE").
+		Set("name = EXCLUDED.name").
 		Returning("id").
 		Exec(ctx)
 	if err != nil {
