@@ -58,6 +58,7 @@ func setupPostgres(ctx context.Context, databaseURL string) (*DB, error) {
 	slog.Debug("PostgreSQL connection established")
 
 	d := &DB{DB: sqlDB, Dialect: DialectPostgres}
+	d.Bun = NewBunDB(sqlDB, DialectPostgres)
 
 	if err := runMigrations(ctx, d); err != nil {
 		_ = sqlDB.Close()
@@ -125,6 +126,7 @@ func setupSQLite(ctx context.Context) (*DB, error) {
 	slog.Debug("PRAGMAs set successfully", slog.String("path", dbFilePath))
 
 	d := &DB{DB: sqlDB, Dialect: DialectSQLite}
+	d.Bun = NewBunDB(sqlDB, DialectSQLite)
 
 	// Run migrations
 	if err := runMigrations(ctx, d); err != nil {

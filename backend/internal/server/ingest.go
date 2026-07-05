@@ -2,33 +2,36 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"sort"
 
 	"github.com/amalgamated-tools/fuente/internal/pb"
+	"github.com/amalgamated-tools/fuente/internal/store"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // HealthHandler handles incoming HealthKit telemetry data streams
-type HealthHandler struct{}
+type HealthHandler struct {
+	store *store.HealthStore
+}
 
-func NewHealthHandler() *HealthHandler {
-	return &HealthHandler{}
+func NewHealthHandler(s *store.HealthStore) *HealthHandler {
+	return &HealthHandler{store: s}
 }
 
 func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	// 1. Only allow POST requests
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	slog.InfoContext(ctx, "📥 Incoming health data payload received from iPhone")
+	slog.InfoContext(ctx, "📥 Incoming health data payload received")
 
 	defer func() {
 		if err := r.Body.Close(); err != nil {
@@ -36,8 +39,7 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 		}
 	}()
 
-	// 2. Read the raw binary bytes from the request body
-	const maxBodyBytes int64 = 64 << 20 // 64 MiB
+	const maxBodyBytes int64 = 64 << 20
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	body, err := io.ReadAll(r.Body)
@@ -51,7 +53,6 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// 3. Unmarshal the binary bytes into your generated Protobuf struct
 	var payload pb.HealthExportPayload
 	if err := proto.Unmarshal(body, &payload); err != nil {
 		slog.ErrorContext(ctx, "❌ Failed to unmarshal protobuf payload", slog.Any("error", err))
@@ -59,36 +60,34 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// 4. Deduplicate by HealthKit UUID and log for verification.
 	records := payload.GetRecords()
-	slog.InfoContext(ctx, "✅ Successfully parsed payload", slog.Int("records_total", len(records)))
-
-	seen := make(map[string]struct{}, len(records))
-	var deduped []*pb.HealthRecord
-	var skipped int
-	for _, record := range records {
-		uuid := record.GetUuid()
-		// Records without a UUID can't be deduped; keep them as-is.
-		if uuid != "" {
-			if _, exists := seen[uuid]; exists {
-				skipped++
-				continue
-			}
-			seen[uuid] = struct{}{}
-		}
-		deduped = append(deduped, record)
-	}
-	slog.InfoContext(ctx, "🧹 Deduped payload", slog.Int("records_unique", len(deduped)), slog.Int("duplicates_skipped", skipped))
+	slog.InfoContext(ctx, "✅ Parsed payload", slog.Int("records_total", len(records)))
 
 	if slog.Default().Enabled(ctx, slog.LevelDebug) {
-		for i, record := range deduped {
+		for i, record := range records {
 			logRecord(ctx, i+1, record)
 		}
 	}
 
-	// 5. Respond with a 200 OK status
+	if h.store == nil {
+		slog.ErrorContext(ctx, "❌ Health store not configured")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	result, err := h.store.InsertRecords(ctx, records)
+	if err != nil {
+		slog.ErrorContext(ctx, "❌ Failed to persist records", slog.Any("error", err))
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write([]byte("Payload ingested successfully")); err != nil {
+	if err := json.NewEncoder(w).Encode(map[string]int{
+		"inserted": result.Inserted,
+		"skipped":  result.Skipped,
+	}); err != nil {
 		slog.ErrorContext(ctx, "❌ Failed to write response", slog.Any("error", err))
 	}
 }
