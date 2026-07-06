@@ -139,7 +139,9 @@ func (s *HealthStore) insertRecord(ctx context.Context, tx bun.Tx, rec *pb.Healt
 
 	res, err := tx.NewInsert().
 		Model(&row).
-		Ignore().
+		// Dedupe strictly on uuid; other constraint violations must still
+		// error and roll back rather than being silently skipped.
+		On("CONFLICT (uuid) DO NOTHING").
 		Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("insert health record: %w", err)
