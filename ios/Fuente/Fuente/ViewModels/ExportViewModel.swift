@@ -30,9 +30,11 @@ final class ExportViewModel: ObservableObject {
     private var exportTask: Task<Void, Never>?
     private var exportGeneration: UInt64 = 0
 
-    init(healthKit: any HealthKitServiceProtocol = HealthKitService(), client: any ExportClientProtocol = ExportClient()) {
-        self.healthKit = healthKit
-        self.client = client
+    // Defaults are built inside the (MainActor-isolated) body rather than as
+    // default argument values, which are evaluated in a nonisolated context.
+    init(healthKit: (any HealthKitServiceProtocol)? = nil, client: (any ExportClientProtocol)? = nil) {
+        self.healthKit = healthKit ?? HealthKitService()
+        self.client = client ?? ExportClient()
     }
 
     func requestAuthorization() async {
