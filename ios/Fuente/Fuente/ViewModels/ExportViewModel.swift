@@ -30,7 +30,14 @@ final class ExportViewModel: ObservableObject {
     private var exportTask: Task<Void, Never>?
     private var exportGeneration: UInt64 = 0
 
-    init(healthKit: any HealthKitServiceProtocol = HealthKitService(), client: any ExportClientProtocol = ExportClient()) {
+    // A parameterless initializer (rather than default argument values, which
+    // are evaluated in a nonisolated context) so the MainActor-isolated
+    // dependencies can be constructed in the MainActor-isolated body.
+    convenience init() {
+        self.init(healthKit: HealthKitService(), client: ExportClient())
+    }
+
+    init(healthKit: any HealthKitServiceProtocol, client: any ExportClientProtocol) {
         self.healthKit = healthKit
         self.client = client
     }
@@ -86,6 +93,24 @@ final class ExportViewModel: ObservableObject {
         guard exportGeneration == generation else { return nil }
         self.isExporting = true
         self.exportProgress = 0.0
+
+        // Re-request authorization before every export. HealthKit only
+        // presents UI for types whose status is still "not determined" (e.g.
+        // types added to typesToRead after the user first granted access) and
+        // returns immediately otherwise — without this, queries for those
+        // types fail with "Authorization not determined".
+        do {
+            try await healthKit.requestAuthorization()
+        } catch {
+            guard exportGeneration == generation else { return nil }
+            self.isExporting = false
+            self.statusMessage = "Export aborted — authorization failed: \(error.localizedDescription)"
+            Self.logger.error("Authorization failed before export: \(error.localizedDescription)")
+            return nil
+        }
+        guard exportGeneration == generation, !Task.isCancelled else {
+            return cancelIfOwned(generation: generation)
+        }
 
         let typesToRead = healthKit.typesToRead.sorted { $0.identifier < $1.identifier }
         var allRecords = [Health_HealthRecord]()

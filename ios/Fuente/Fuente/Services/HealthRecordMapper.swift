@@ -15,7 +15,9 @@ import SwiftProtobuf
 enum HealthRecordMapper {
 
     private nonisolated static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.fuente", category: "Mapper")
-    private nonisolated static let iso8601Formatter: ISO8601DateFormatter = {
+    // ISO8601DateFormatter is documented thread-safe, but isn't marked
+    // Sendable, so opt out of isolation checking explicitly.
+    private nonisolated(unsafe) static let iso8601Formatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         return f
     }()
