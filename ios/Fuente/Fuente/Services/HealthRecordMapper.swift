@@ -15,6 +15,10 @@ import SwiftProtobuf
 enum HealthRecordMapper {
 
     private nonisolated static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.fuente", category: "Mapper")
+    private nonisolated static let iso8601Formatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        return f
+    }()
 
     // Maps a single sample onto the wire model. Returns nil for sample kinds
     // Fuente doesn't understand or for quantity samples whose value is
@@ -263,8 +267,7 @@ enum HealthRecordMapper {
             }
             return number.stringValue
         case let date as Date:
-            let formatter = ISO8601DateFormatter()
-            return formatter.string(from: date)
+            return iso8601Formatter.string(from: date)
         default:
             return String(describing: value)
         }

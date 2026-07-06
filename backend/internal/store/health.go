@@ -107,11 +107,7 @@ func (s *HealthStore) InsertRecords(ctx context.Context, records []*pb.HealthRec
 			}
 
 			if err := s.insertRecord(ctx, tx, rec, result); err != nil {
-				slog.WarnContext(ctx, "⚠️ Failed to insert record, skipping",
-					slog.String("uuid", uuid),
-					slog.Any("error", err),
-				)
-				result.Skipped++
+				return fmt.Errorf("record %s: %w", uuid, err)
 			}
 		}
 		return nil
@@ -143,7 +139,9 @@ func (s *HealthStore) insertRecord(ctx context.Context, tx bun.Tx, rec *pb.Healt
 
 	res, err := tx.NewInsert().
 		Model(&row).
-		Ignore().
+		// Dedupe strictly on uuid; other constraint violations must still
+		// error and roll back rather than being silently skipped.
+		On("CONFLICT (uuid) DO NOTHING").
 		Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("insert health record: %w", err)
