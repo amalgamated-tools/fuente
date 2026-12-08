@@ -106,9 +106,10 @@ final class SyncEngine {
         while true {
             try Task.checkCancellation()
 
+            let previousAnchor = anchors.anchor(for: identifier)
             let changes = try await healthKit.fetchChanges(
                 for: type,
-                anchor: anchors.anchor(for: identifier),
+                anchor: previousAnchor,
                 limit: batchSize
             )
             let fetched = changes.added.count + changes.deletedUUIDs.count
@@ -133,6 +134,18 @@ final class SyncEngine {
                 onBatchDelivered(records.count, deleted.count)
             }
 
+            // HealthKit returns empty results, not an error, for types the
+            // user hasn't granted read access to. Saving an anchor from that
+            // first empty query could skip the type's history if access is
+            // granted later, so start tracking a type only once it has data.
+            guard previousAnchor != nil || fetched > 0 else { return }
+
+            // A cancelled sync must not save: the user may have reset anchors
+            // after cancelling, and this save would undo the reset. Nothing
+            // suspends between this check and the save, so a reset on the
+            // main actor can't slip in between. If the batch was already
+            // delivered, it is resent next sync and deduped by UUID.
+            try Task.checkCancellation()
             try anchors.save(changes.newAnchor, for: identifier)
 
             // A short batch means HealthKit has nothing more after this anchor.

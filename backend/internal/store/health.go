@@ -148,7 +148,7 @@ func (s *HealthStore) ApplyChanges(ctx context.Context, records []*pb.HealthReco
 }
 
 // deleteRecords removes health records by uuid, along with any workouts they
-// own. Workout events go with their workout via ON DELETE CASCADE.
+// own, and those workouts' events.
 func (s *HealthStore) deleteRecords(ctx context.Context, tx bun.Tx, uuids []string) (int, error) {
 	var workoutIDs []int64
 	err := tx.NewSelect().

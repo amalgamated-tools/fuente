@@ -74,12 +74,15 @@ final class RecordingDestination: SyncDestination {
     private(set) var batches: [SyncBatch] = []
     // Batches for these types throw instead of being accepted.
     var rejectingTypes: Set<String> = []
+    // Runs after a batch is accepted, inside the syncing task.
+    var afterAccept: () -> Void = {}
 
     func deliver(_ batch: SyncBatch) async throws {
         if rejectingTypes.contains(batch.typeIdentifier) {
             throw URLError(.cannotConnectToHost)
         }
         batches.append(batch)
+        afterAccept()
     }
 
     var allRecordUUIDs: [String] { batches.flatMap { $0.records.map(\.uuid) } }
@@ -225,6 +228,46 @@ struct SyncEngineTests {
 
         #expect(summary.cancelled)
         #expect(destination.batches.isEmpty)
+    }
+
+    // Cancel can land while an upload is in flight and the upload can still
+    // succeed. The cancelled sync must not save its anchor, or it would undo
+    // a "Re-export Everything" reset made after cancelling.
+    @Test func cancellationDuringDeliveryDoesNotSaveAnchor() async {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        let anchors = InMemoryAnchorStore()
+        let destination = RecordingDestination()
+        destination.afterAccept = { withUnsafeCurrentTask { $0?.cancel() } }
+        let engine = SyncEngine(healthKit: hk, anchors: anchors, destination: destination, batchSize: 10)
+
+        let summary = await Task { @MainActor in
+            await engine.sync(types: [heartRateType])
+        }.value
+
+        #expect(summary.cancelled)
+        #expect(destination.batches.count == 1)
+        #expect(anchors.anchors[heartRateType.identifier] == nil)
+    }
+
+    // HealthKit answers read-denied types with empty results, so a first
+    // empty query must not start tracking the type.
+    @Test func emptyFirstQueryDoesNotSaveAnchor() async {
+        let hk = ScriptedHealthKit()
+        hk.typesToRead = [heartRateType]
+        let anchors = InMemoryAnchorStore()
+        let destination = RecordingDestination()
+        let engine = SyncEngine(healthKit: hk, anchors: anchors, destination: destination, batchSize: 10)
+
+        _ = await engine.sync(types: [heartRateType])
+        #expect(anchors.anchors[heartRateType.identifier] == nil)
+
+        let sample = heartRateSample()
+        hk.append([.add(sample)], to: heartRateType)
+        _ = await engine.sync(types: [heartRateType])
+
+        #expect(destination.allRecordUUIDs == [sample.uuid.uuidString])
+        #expect(anchors.anchors[heartRateType.identifier] != nil)
     }
 
     @Test func progressReportsEveryTypeCompleting() async {
