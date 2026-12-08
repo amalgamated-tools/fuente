@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var viewModel = ExportViewModel()
     @State private var showingSettings = false
+    @State private var pendingSetup: SetupLink?
     
     var body: some View {
         VStack(spacing: 25) {
@@ -113,6 +114,23 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingSettings) {
             SettingsView(settings: viewModel.settings, onSave: viewModel.saveServerSettings)
+        }
+        .sheet(item: $pendingSetup) { link in
+            SetupConfirmView(
+                link: link,
+                replacing: viewModel.serverReplaced(by: link),
+                isExporting: viewModel.isExporting,
+                onConnect: viewModel.applySetupLink
+            )
+        }
+        .onOpenURL { url in
+            do {
+                let link = try SetupLink.parse(url)
+                showingSettings = false
+                pendingSetup = link
+            } catch {
+                viewModel.statusMessage = "❌ \(error.localizedDescription)"
+            }
         }
     }
 }

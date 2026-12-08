@@ -129,6 +129,24 @@ final class ExportViewModel: ObservableObject {
         try settings.save(serverURL: trimmed, token: token)
     }
 
+    // The address a setup link would replace, or nil when the link points at
+    // the server that's already configured (or none is).
+    func serverReplaced(by link: SetupLink) -> String? {
+        guard let current = try? settings.config().serverURL, current != link.serverURL else { return nil }
+        return settings.serverURLString
+    }
+
+    // Applies a setup link the user has confirmed. Goes through the same path
+    // as the Settings screen, so a new server resets sync progress.
+    func applySetupLink(_ link: SetupLink) throws {
+        // saveServerSettings quietly does nothing mid-sync; say so instead.
+        guard !isExporting else { throw SetupLinkError.syncInProgress }
+        try saveServerSettings(serverURL: link.serverURLString, token: link.token)
+        if statusMessage != "Server changed. Next sync will send your full history." {
+            statusMessage = "Connected to \(link.serverURLString)."
+        }
+    }
+
     // Forgets sync progress so the next sync re-exports the full history.
     func resetSyncState() {
         guard !isExporting else { return }

@@ -19,6 +19,14 @@ import (
 var version = "dev"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "setup-qr" {
+		if err := runSetupQR(os.Args[2:], os.Stdout, os.Getenv); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	otel.Version = version
 	otel.SetupLogger()
 	slog.Info("fuente starting")

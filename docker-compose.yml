@@ -9,6 +9,7 @@ services:
     environment:
       - PORT=8080
       - FUENTE_API_TOKEN=${FUENTE_API_TOKEN:?Set FUENTE_API_TOKEN, e.g. export FUENTE_API_TOKEN=$$(openssl rand -hex 32)}
+      - FUENTE_PUBLIC_URL=${FUENTE_PUBLIC_URL:-}
     volumes:
       - fuente-data:/data
     restart: unless-stopped
