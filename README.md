@@ -106,12 +106,16 @@ Or directly from the `backend/` directory:
 
 ```bash
 cd backend
-FUENTE_API_TOKEN=$(openssl rand -hex 32) go run ./cmd/server
+export FUENTE_API_TOKEN=$(openssl rand -hex 32)
+echo "$FUENTE_API_TOKEN"   # copy this into the iOS app's Settings
+go run ./cmd/server
 ```
 
 The server won't start without `FUENTE_API_TOKEN`. For local development you can set `FUENTE_AUTH_DISABLED=true` instead.
 
 In the iOS app, tap the gear icon and enter the server address (for example `http://192.168.1.10:8080`) and the same token. The token is stored in the device's Keychain.
+
+The app sends the token with every request, so it only allows plain `http://` for addresses on your local network or Tailscale: private IPs, `localhost`, `.local` names, single-word hostnames, and Tailscale's `100.64.0.0/10` range. Anything else needs `https://`, for example behind a reverse proxy or `tailscale serve`.
 
 ### Test and build the backend
 
@@ -154,6 +158,7 @@ Copy `.env.sample` to `.env` and adjust as needed.
 ```bash
 # Both setups require a token (the Postgres file is an overlay on docker-compose.yml, which passes it through)
 export FUENTE_API_TOKEN=$(openssl rand -hex 32)
+echo "$FUENTE_API_TOKEN"   # copy this into the iOS app's Settings, and keep it (for example in .env)
 
 # SQLite (data stored in the fuente-data Docker volume)
 docker compose up -d

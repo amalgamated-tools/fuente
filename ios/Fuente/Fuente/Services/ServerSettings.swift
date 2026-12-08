@@ -24,6 +24,7 @@ struct ServerConfig: Equatable {
 enum ServerSettingsError: LocalizedError, Equatable {
     case notConfigured
     case invalidURL
+    case insecureURL
 
     var errorDescription: String? {
         switch self {
@@ -31,6 +32,8 @@ enum ServerSettingsError: LocalizedError, Equatable {
             return "Set your server address in Settings."
         case .invalidURL:
             return "Enter a server address like https://fuente.example.com or http://192.168.1.10:8080."
+        case .insecureURL:
+            return "Use https:// for this server. Plain http:// is only allowed for addresses on your local network or Tailscale, because the API token would be sent unencrypted."
         }
     }
 }
@@ -138,9 +141,7 @@ final class ServerSettings: ObservableObject {
     // empty token removes it.
     func save(serverURL: String, token: String?) throws {
         let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty, Self.normalizedURL(trimmed) == nil {
-            throw ServerSettingsError.invalidURL
-        }
+        if !trimmed.isEmpty { _ = try Self.validatedURL(trimmed) }
         if let token {
             let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
             try tokens.write(trimmedToken)
@@ -153,8 +154,50 @@ final class ServerSettings: ObservableObject {
 
     func config() throws -> ServerConfig {
         guard !serverURLString.isEmpty else { throw ServerSettingsError.notConfigured }
-        guard let url = Self.normalizedURL(serverURLString) else { throw ServerSettingsError.invalidURL }
-        return ServerConfig(serverURL: url, apiToken: cachedToken ?? "")
+        return ServerConfig(serverURL: try Self.validatedURL(serverURLString), apiToken: cachedToken ?? "")
+    }
+
+    // normalizedURL, plus the rule that the token never crosses the
+    // internet unencrypted: http:// only for local and Tailscale addresses.
+    static func validatedURL(_ string: String) throws -> URL {
+        guard let url = normalizedURL(string) else { throw ServerSettingsError.invalidURL }
+        if url.scheme?.lowercased() == "http", !isLocalHost(url.host() ?? "") {
+            throw ServerSettingsError.insecureURL
+        }
+        return url
+    }
+
+    // Hosts that stay on the local network or a Tailscale tailnet: loopback,
+    // private and link-local IPs, Tailscale's 100.64.0.0/10, .local names,
+    // and single-label names (local DNS or MagicDNS). These match what
+    // NSAllowsLocalNetworking lets through ATS.
+    static func isLocalHost(_ rawHost: String) -> Bool {
+        var host = rawHost.lowercased()
+        if host.hasPrefix("[") && host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        if host.hasSuffix(".") { host.removeLast() }
+        guard !host.isEmpty else { return false }
+
+        if host.contains(":") {
+            // IPv6: loopback, unique local (fc00::/7), link-local (fe80::/10).
+            if host == "::1" { return true }
+            let first = host.split(separator: ":", omittingEmptySubsequences: false).first.map(String.init) ?? ""
+            guard let word = UInt16(first, radix: 16) else { return false }
+            return (word & 0xFE00) == 0xFC00 || (word & 0xFFC0) == 0xFE80
+        }
+
+        let octets = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        if octets.count == 4, !octets.contains(nil) {
+            let o = octets.map { $0! }
+            switch (o[0], o[1]) {
+            case (127, _), (10, _), (192, 168), (169, 254): return true
+            case (172, 16...31): return true
+            case (100, 64...127): return true
+            default: return false
+            }
+        }
+
+        if host == "localhost" || host.hasSuffix(".local") { return true }
+        return !host.contains(".")
     }
 
     // Accepts a bare host, a base URL, or the full stream endpoint pasted

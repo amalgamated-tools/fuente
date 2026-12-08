@@ -49,6 +49,36 @@ struct ServerSettingsTests {
         #expect(ServerSettings.normalizedURL(input) == nil)
     }
 
+    @Test(arguments: [
+        "http://127.0.0.1:8080", "http://localhost:8080", "http://10.0.0.2", "http://172.16.0.1",
+        "http://172.31.255.255", "http://192.168.1.10:8080", "http://169.254.1.1",
+        "http://100.64.0.1", "http://100.101.102.103", "http://nas:8080", "http://nas.local",
+        "http://NAS.Local.", "http://[::1]:8080", "http://[fd12:3456::1]", "http://[fe80::1]",
+        "https://fuente.example.com", "https://8.8.8.8",
+    ])
+    func allowsHTTPSAnywhereAndHTTPOnLocalAddresses(input: String) throws {
+        _ = try ServerSettings.validatedURL(input)
+    }
+
+    @Test(arguments: [
+        "http://fuente.example.com", "http://8.8.8.8", "http://172.32.0.1", "http://100.128.0.1",
+        "http://192.169.1.1", "http://[2001:db8::1]", "http://nas.ts.net", "http://localhost.example.com",
+    ])
+    func rejectsHTTPToPublicAddresses(input: String) {
+        #expect(throws: ServerSettingsError.insecureURL) { try ServerSettings.validatedURL(input) }
+    }
+
+    @Test func insecureAddressIsNotSaved() throws {
+        let tokens = InMemoryTokenStore()
+        let settings = makeSettings(tokens: tokens)
+        try settings.save(serverURL: "https://fuente.example.com", token: "old-token")
+        #expect(throws: ServerSettingsError.insecureURL) {
+            try settings.save(serverURL: "http://fuente.example.com", token: "new-token")
+        }
+        #expect(settings.serverURLString == "https://fuente.example.com")
+        #expect(tokens.read() == "old-token")
+    }
+
     @Test func configRequiresAnAddress() {
         let settings = makeSettings()
         #expect(throws: ServerSettingsError.notConfigured) { try settings.config() }
