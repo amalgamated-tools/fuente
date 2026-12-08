@@ -171,6 +171,10 @@ final class ServerSettings: ObservableObject {
     // private and link-local IPs, Tailscale's 100.64.0.0/10, .local names,
     // and single-label names (local DNS or MagicDNS). These match what
     // NSAllowsLocalNetworking lets through ATS.
+    //
+    // Numeric hosts are parsed the way the system resolver parses them
+    // (inet_aton / inet_pton), so spellings like 134744072, 0x08080808 or
+    // 010.0.0.1 are judged by the address they really mean.
     static func isLocalHost(_ rawHost: String) -> Bool {
         var host = rawHost.lowercased()
         if host.hasPrefix("[") && host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
@@ -178,16 +182,16 @@ final class ServerSettings: ObservableObject {
         guard !host.isEmpty else { return false }
 
         if host.contains(":") {
-            // IPv6: loopback, unique local (fc00::/7), link-local (fe80::/10).
-            if host == "::1" { return true }
-            let first = host.split(separator: ":", omittingEmptySubsequences: false).first.map(String.init) ?? ""
-            guard let word = UInt16(first, radix: 16) else { return false }
-            return (word & 0xFE00) == 0xFC00 || (word & 0xFFC0) == 0xFE80
+            // Drop an IPv6 zone ID ("%en0", or "%25en0" as it appears in URLs).
+            if let zone = host.firstIndex(of: "%") { host = String(host[..<zone]) }
+            guard let bytes = ipv6Bytes(host) else { return false }
+            if bytes == [UInt8](repeating: 0, count: 15) + [1] { return true }  // ::1
+            return (bytes[0] & 0xFE) == 0xFC                                    // fc00::/7
+                || (bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80)              // fe80::/10
         }
 
-        let octets = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
-        if octets.count == 4, !octets.contains(nil) {
-            let o = octets.map { $0! }
+        if let address = ipv4Address(host) {
+            let o = [UInt8(address >> 24), UInt8((address >> 16) & 0xFF)]
             switch (o[0], o[1]) {
             case (127, _), (10, _), (192, 168), (169, 254): return true
             case (172, 16...31): return true
@@ -196,8 +200,29 @@ final class ServerSettings: ObservableObject {
             }
         }
 
+        // Something numeric-looking that inet_aton still rejected (say, an
+        // out-of-range number): don't let it pass as a hostname.
+        if let first = host.first, first.isNumber,
+           host.allSatisfy({ $0.isHexDigit || $0 == "x" || $0 == "." }) {
+            return false
+        }
+
         if host == "localhost" || host.hasSuffix(".local") { return true }
         return !host.contains(".")
+    }
+
+    // The IPv4 address the resolver would use for `host`, in host byte order,
+    // or nil when it isn't a numeric IPv4 address in any accepted spelling.
+    static func ipv4Address(_ host: String) -> UInt32? {
+        var address = in_addr()
+        guard inet_aton(host, &address) == 1 else { return nil }
+        return UInt32(bigEndian: address.s_addr)
+    }
+
+    static func ipv6Bytes(_ host: String) -> [UInt8]? {
+        var address = in6_addr()
+        guard inet_pton(AF_INET6, host, &address) == 1 else { return nil }
+        return withUnsafeBytes(of: &address) { Array($0) }
     }
 
     // Accepts a bare host, a base URL, or the full stream endpoint pasted

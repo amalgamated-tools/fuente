@@ -54,6 +54,8 @@ struct ServerSettingsTests {
         "http://172.31.255.255", "http://192.168.1.10:8080", "http://169.254.1.1",
         "http://100.64.0.1", "http://100.101.102.103", "http://nas:8080", "http://nas.local",
         "http://NAS.Local.", "http://[::1]:8080", "http://[fd12:3456::1]", "http://[fe80::1]",
+        "http://[0:0:0:0:0:0:0:1]:8080", "http://[::0001]", "http://[fe80::1%25en0]",
+        "http://2130706433", "http://0x7f000001", "http://10.1", "http://0300.0250.1.1",
         "https://fuente.example.com", "https://8.8.8.8",
     ])
     func allowsHTTPSAnywhereAndHTTPOnLocalAddresses(input: String) throws {
@@ -63,6 +65,8 @@ struct ServerSettingsTests {
     @Test(arguments: [
         "http://fuente.example.com", "http://8.8.8.8", "http://172.32.0.1", "http://100.128.0.1",
         "http://192.169.1.1", "http://[2001:db8::1]", "http://nas.ts.net", "http://localhost.example.com",
+        "http://134744072", "http://0x08080808", "http://010.0.0.1", "http://0x8.0x8.0x8.0x8",
+        "http://99999999999", "http://[::ffff:8.8.8.8]",
     ])
     func rejectsHTTPToPublicAddresses(input: String) {
         #expect(throws: ServerSettingsError.insecureURL) { try ServerSettings.validatedURL(input) }
