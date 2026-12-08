@@ -187,29 +187,32 @@ final class ServerSettings: ObservableObject {
             if let zone = host.firstIndex(of: "%") { host = String(host[..<zone]) }
             guard let bytes = ipv6Bytes(host) else { return false }
             if bytes == [UInt8](repeating: 0, count: 15) + [1] { return true }  // ::1
+            // IPv4-mapped (::ffff:a.b.c.d): judge the IPv4 address inside.
+            if bytes[0..<10].allSatisfy({ $0 == 0 }) && bytes[10] == 0xFF && bytes[11] == 0xFF {
+                return isLocalIPv4(bytes[12...].reduce(0) { $0 << 8 | UInt32($1) })
+            }
             return (bytes[0] & 0xFE) == 0xFC                                    // fc00::/7
                 || (bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80)              // fe80::/10
         }
 
-        if let address = ipv4Address(host) {
-            let o = [UInt8(address >> 24), UInt8((address >> 16) & 0xFF)]
-            switch (o[0], o[1]) {
-            case (127, _), (10, _), (192, 168), (169, 254): return true
-            case (172, 16...31): return true
-            case (100, 64...127): return true
-            default: return false
-            }
-        }
+        if let address = ipv4Address(host) { return isLocalIPv4(address) }
 
-        // Something numeric-looking that inet_aton still rejected (say, an
-        // out-of-range number): don't let it pass as a hostname.
-        if let first = host.first, first.isNumber,
-           host.allSatisfy({ $0.isHexDigit || $0 == "x" || $0 == "." }) {
-            return false
-        }
+        // A number inet_aton still rejected (say, out of range) or a 0x
+        // literal: don't let it pass as a single-label hostname. Names that
+        // merely start with a digit, like "1nas", are ordinary hostnames.
+        if host.allSatisfy(\.isNumber) || host.hasPrefix("0x") { return false }
 
         if host == "localhost" || host.hasSuffix(".local") { return true }
         return !host.contains(".")
+    }
+
+    static func isLocalIPv4(_ address: UInt32) -> Bool {
+        switch (UInt8(address >> 24), UInt8((address >> 16) & 0xFF)) {
+        case (127, _), (10, _), (192, 168), (169, 254): return true
+        case (172, 16...31): return true
+        case (100, 64...127): return true
+        default: return false
+        }
     }
 
     // The IPv4 address the resolver would use for `host`, in host byte order,
