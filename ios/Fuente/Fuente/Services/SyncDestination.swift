@@ -18,7 +18,14 @@ struct SyncBatch: Sendable {
 }
 
 protocol SyncDestination {
+    // Throws if the destination can't be used at all (e.g. it isn't
+    // configured), before any HealthKit work starts.
+    func prepare() throws
     func deliver(_ batch: SyncBatch) async throws
+}
+
+extension SyncDestination {
+    func prepare() throws {}
 }
 
 enum ServerDestinationError: LocalizedError, Equatable {
@@ -33,6 +40,10 @@ enum ServerDestinationError: LocalizedError, Equatable {
 struct ServerDestination: SyncDestination {
     let client: any ExportClientProtocol
     var userID: String = Bundle.main.bundleIdentifier ?? "unknown"
+
+    func prepare() throws {
+        try client.validateConfig()
+    }
 
     func deliver(_ batch: SyncBatch) async throws {
         var payload = Health_HealthExportPayload()

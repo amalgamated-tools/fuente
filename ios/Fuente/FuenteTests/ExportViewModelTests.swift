@@ -142,6 +142,20 @@ struct ExportViewModelTests {
         #expect(ExportViewModel.message(for: summary)
             == "❌ Nothing synced. Failed: StepCount. They'll retry next sync.")
     }
+
+    @Test func syncStopsBeforeHealthKitWhenServerIsNotConfigured() async {
+        let healthKit = ScriptedHealthKit()
+        let destination = RecordingDestination()
+        destination.prepareError = ServerSettingsError.notConfigured
+        let viewModel = makeViewModel(healthKit: healthKit, destination: destination)
+
+        let summary = await viewModel.sync(generation: 0)
+
+        #expect(summary == nil)
+        #expect(viewModel.isExporting == false)
+        #expect(viewModel.statusMessage == "❌ Set your server address in Settings.")
+        #expect(destination.batches.isEmpty)
+    }
 }
 
 // Holds each upload open briefly and records how many overlap.

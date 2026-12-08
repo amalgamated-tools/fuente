@@ -40,6 +40,8 @@ type Server struct {
 
 	DB *db.DB
 
+	apiToken string
+
 	healthHandler *HealthHandler
 	mux           *http.ServeMux
 	httpServer    *http.Server
@@ -138,13 +140,15 @@ func (s *Server) shutdown(ctx context.Context) error {
 }
 
 func (s *Server) setupRoutes() {
-	// Public auth routes (rate-limited)
-	// Health check
+	// Health check, public so load balancers and the app can probe it.
 	s.mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = fmt.Fprint(w, `{"status":"ok"}`)
 	})
-	s.mux.HandleFunc("/api/v1/tracks/stream", s.healthHandler.StreamHealthData)
-	s.mux.HandleFunc("/api/v1/tracks/ingest", s.healthHandler.HandleZipImport)
+
+	// Data routes write and delete health records, so they need the token.
+	auth := middleware.BearerAuth(s.apiToken)
+	s.mux.Handle("/api/v1/tracks/stream", auth(http.HandlerFunc(s.healthHandler.StreamHealthData)))
+	s.mux.Handle("/api/v1/tracks/ingest", auth(http.HandlerFunc(s.healthHandler.HandleZipImport)))
 }

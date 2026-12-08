@@ -75,6 +75,11 @@ final class InMemoryAnchorStore: AnchorStore {
 
 final class RecordingDestination: SyncDestination {
     private(set) var batches: [SyncBatch] = []
+    // Thrown from prepare(), before any HealthKit work.
+    var prepareError: Error?
+    func prepare() throws {
+        if let prepareError { throw prepareError }
+    }
     // Batches for these types throw instead of being accepted.
     var rejectingTypes: Set<String> = []
     // Runs after a batch is accepted.

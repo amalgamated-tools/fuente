@@ -7,11 +7,13 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/amalgamated-tools/fuente/internal/db"
 	"github.com/amalgamated-tools/fuente/internal/otel"
 	"github.com/amalgamated-tools/fuente/internal/server"
+	"github.com/amalgamated-tools/fuente/internal/server/middleware"
 )
 
 var version = "dev"
@@ -48,6 +50,11 @@ func realMain(ctx context.Context) error {
 		*port = parsed
 	}
 
+	apiToken, err := apiTokenFromEnv(ctx)
+	if err != nil {
+		return err
+	}
+
 	database, err := db.SetupDatabase(ctx)
 	if err != nil {
 		slog.ErrorContext(ctx, "failed to setup database", slog.Any("error", err))
@@ -63,6 +70,7 @@ func realMain(ctx context.Context) error {
 		ctx,
 		server.WithPort(*port),
 		server.WithDB(database),
+		server.WithAPIToken(apiToken),
 	)
 	if err != nil {
 		slog.ErrorContext(ctx, "failed to create server", slog.Any("error", err))
@@ -71,4 +79,22 @@ func realMain(ctx context.Context) error {
 	slog.InfoContext(ctx, "Starting HTTP server", slog.Int("port", *port))
 
 	return srv.Run(ctx)
+}
+
+// apiTokenFromEnv reads FUENTE_API_TOKEN. Without one the server refuses to
+// start, because the data routes can delete records; FUENTE_AUTH_DISABLED=true
+// opts out for local development.
+func apiTokenFromEnv(ctx context.Context) (string, error) {
+	token := strings.TrimSpace(os.Getenv("FUENTE_API_TOKEN"))
+	if token != "" {
+		if len(token) < middleware.MinTokenLength {
+			return "", fmt.Errorf("FUENTE_API_TOKEN must be at least %d characters", middleware.MinTokenLength)
+		}
+		return token, nil
+	}
+	if strings.EqualFold(os.Getenv("FUENTE_AUTH_DISABLED"), "true") {
+		slog.WarnContext(ctx, "⚠️ Authentication is disabled: anyone who can reach this server can write and delete health data")
+		return "", nil
+	}
+	return "", fmt.Errorf("FUENTE_API_TOKEN is not set; generate one with `openssl rand -hex 32`, or set FUENTE_AUTH_DISABLED=true for local development")
 }

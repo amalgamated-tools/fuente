@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @StateObject private var viewModel = ExportViewModel()
+    @State private var showingSettings = false
     
     var body: some View {
         VStack(spacing: 25) {
@@ -99,5 +100,19 @@ struct ContentView: View {
             #endif
         }
         .padding(30)
+        .overlay(alignment: .topTrailing) {
+            Button {
+                showingSettings = true
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.title2)
+            }
+            .accessibilityLabel("Settings")
+            .disabled(viewModel.isExporting)
+            .padding()
+        }
+        .sheet(isPresented: $showingSettings) {
+            SettingsView(settings: viewModel.settings)
+        }
     }
 }

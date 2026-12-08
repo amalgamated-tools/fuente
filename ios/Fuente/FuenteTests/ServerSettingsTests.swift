@@ -1,0 +1,155 @@
+//
+//  ServerSettingsTests.swift
+//  FuenteTests
+//
+//  Covers the server address and token settings, and that ExportClient
+//  sends the token and reports a rejected one.
+//
+
+import Foundation
+import Testing
+@testable import Fuente
+
+final class InMemoryTokenStore: TokenStore {
+    var token: String?
+    func read() -> String? { token }
+    func write(_ token: String?) throws {
+        self.token = (token?.isEmpty ?? true) ? nil : token
+    }
+}
+
+@MainActor
+struct ServerSettingsTests {
+
+    private func makeSettings(tokens: InMemoryTokenStore = InMemoryTokenStore()) -> ServerSettings {
+        let suite = "ServerSettingsTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        // Start from a blank address, regardless of the Simulator default.
+        defaults.set("", forKey: "serverURL")
+        return ServerSettings(defaults: defaults, tokens: tokens)
+    }
+
+    @Test(arguments: [
+        ("https://fuente.example.com", "https://fuente.example.com"),
+        ("fuente.example.com", "https://fuente.example.com"),
+        ("http://192.168.1.10:8080/", "http://192.168.1.10:8080"),
+        ("http://192.168.1.10:8080/api/v1/tracks/stream", "http://192.168.1.10:8080"),
+        ("https://example.com/fuente/", "https://example.com/fuente"),
+        ("  https://fuente.example.com \n", "https://fuente.example.com"),
+    ])
+    func normalizesServerURL(input: String, expected: String) {
+        #expect(ServerSettings.normalizedURL(input)?.absoluteString == expected)
+    }
+
+    @Test(arguments: ["ftp://example.com", "https://", "https://example.com?x=1", "http://"])
+    func rejectsInvalidServerURL(input: String) {
+        #expect(ServerSettings.normalizedURL(input) == nil)
+    }
+
+    @Test func configRequiresAnAddress() {
+        let settings = makeSettings()
+        #expect(throws: ServerSettingsError.notConfigured) { try settings.config() }
+    }
+
+    @Test func savesAddressAndToken() throws {
+        let tokens = InMemoryTokenStore()
+        let settings = makeSettings(tokens: tokens)
+
+        try settings.save(serverURL: "http://10.0.0.2:8080", token: " secret-token \n")
+
+        let config = try settings.config()
+        #expect(config.streamEndpoint.absoluteString == "http://10.0.0.2:8080/api/v1/tracks/stream")
+        #expect(config.apiToken == "secret-token")
+        #expect(tokens.token == "secret-token")
+        #expect(settings.hasToken)
+    }
+
+    @Test func nilTokenKeepsTheSavedOneAndEmptyRemovesIt() throws {
+        let tokens = InMemoryTokenStore()
+        let settings = makeSettings(tokens: tokens)
+        try settings.save(serverURL: "https://a.example", token: "secret-token")
+
+        try settings.save(serverURL: "https://b.example", token: nil)
+        #expect(try settings.config().apiToken == "secret-token")
+
+        try settings.save(serverURL: "https://b.example", token: "")
+        #expect(try settings.config().apiToken == "")
+        #expect(tokens.token == nil)
+        #expect(!settings.hasToken)
+    }
+
+    @Test func invalidAddressIsNotSaved() throws {
+        let settings = makeSettings()
+        try settings.save(serverURL: "https://good.example", token: nil)
+
+        #expect(throws: ServerSettingsError.invalidURL) {
+            try settings.save(serverURL: "ftp://bad.example", token: "new-token")
+        }
+        #expect(settings.serverURLString == "https://good.example")
+        #expect(!settings.hasToken)
+    }
+}
+
+// Answers every request with a fixed status and records what was sent.
+final class StubURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var statusCode = 200
+    nonisolated(unsafe) static var lastRequest: URLRequest?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.lastRequest = request
+        let response = HTTPURLResponse(url: request.url!, statusCode: Self.statusCode,
+                                       httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"inserted":0,"skipped":0,"deleted":0}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+// Serialized because StubURLProtocol's state is shared.
+@Suite(.serialized)
+@MainActor
+struct ExportClientTests {
+
+    private func makeClient(token: String) -> ExportClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubURLProtocol.self]
+        let config = ServerConfig(serverURL: URL(string: "http://10.0.0.2:8080")!, apiToken: token)
+        return ExportClient(config: { config }, session: URLSession(configuration: configuration))
+    }
+
+    @Test func sendsBearerTokenToStreamEndpoint() async throws {
+        StubURLProtocol.statusCode = 200
+        _ = try await makeClient(token: "secret-token").upload(Data())
+
+        let request = try #require(StubURLProtocol.lastRequest)
+        #expect(request.url?.absoluteString == "http://10.0.0.2:8080/api/v1/tracks/stream")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer secret-token")
+    }
+
+    @Test func omitsAuthorizationWithoutToken() async throws {
+        StubURLProtocol.statusCode = 200
+        _ = try await makeClient(token: "").upload(Data())
+
+        #expect(StubURLProtocol.lastRequest?.value(forHTTPHeaderField: "Authorization") == nil)
+    }
+
+    @Test func reportsRejectedToken() async {
+        StubURLProtocol.statusCode = 401
+        await #expect(throws: ExportClientError.unauthorized) {
+            try await makeClient(token: "wrong").upload(Data())
+        }
+    }
+
+    @Test func missingConfigFailsBeforeAnyRequest() async {
+        StubURLProtocol.lastRequest = nil
+        let client = ExportClient(config: { throw ServerSettingsError.notConfigured })
+
+        #expect(throws: ServerSettingsError.notConfigured) { try client.validateConfig() }
+        await #expect(throws: ServerSettingsError.notConfigured) { try await client.upload(Data()) }
+        #expect(StubURLProtocol.lastRequest == nil)
+    }
+}

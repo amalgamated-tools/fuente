@@ -24,6 +24,7 @@ final class ExportViewModel: ObservableObject {
     let healthKit: any HealthKitServiceProtocol
     let anchors: any AnchorStore
     let engine: SyncEngine
+    let settings: ServerSettings
 
     // Holds the in-flight sync so it can be cancelled from the UI.
     private var exportTask: Task<Void, Never>?
@@ -33,10 +34,12 @@ final class ExportViewModel: ObservableObject {
     // are evaluated in a nonisolated context) so the MainActor-isolated
     // dependencies can be constructed in the MainActor-isolated body.
     convenience init() {
+        let settings = ServerSettings()
         self.init(
             healthKit: HealthKitService(),
             anchors: FileAnchorStore(),
-            destination: ServerDestination(client: ExportClient())
+            destination: ServerDestination(client: ExportClient(config: { try settings.config() })),
+            settings: settings
         )
     }
 
@@ -44,10 +47,12 @@ final class ExportViewModel: ObservableObject {
         healthKit: any HealthKitServiceProtocol,
         anchors: any AnchorStore,
         destination: any SyncDestination,
+        settings: ServerSettings? = nil,
         batchSize: Int = SyncEngine.defaultBatchSize
     ) {
         self.healthKit = healthKit
         self.anchors = anchors
+        self.settings = settings ?? ServerSettings()
         self.engine = SyncEngine(
             healthKit: healthKit,
             anchors: anchors,
@@ -123,6 +128,16 @@ final class ExportViewModel: ObservableObject {
     // Returns nil if a newer sync superseded this one before it finished.
     func sync(generation: UInt64) async -> SyncSummary? {
         guard exportGeneration == generation else { return nil }
+
+        // Catch a missing server address once, rather than as the same
+        // failure repeated for every type.
+        do {
+            try engine.destination.prepare()
+        } catch {
+            self.statusMessage = "❌ \(error.localizedDescription)"
+            return nil
+        }
+
         self.isExporting = true
         self.exportProgress = 0.0
 
