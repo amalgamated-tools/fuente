@@ -69,9 +69,16 @@ struct SettingsView: View {
         }
     }
 
+    // nil keeps the saved token; "" removes it. A whitespace-only field
+    // counts as empty, so a stray space can't delete the saved token.
+    static func tokenToSave(input: String, removeToken: Bool) -> String? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        return removeToken ? "" : nil
+    }
+
     private func save() {
-        // nil keeps the saved token; "" removes it.
-        let newToken: String? = !token.isEmpty ? token : (removeToken ? "" : nil)
+        let newToken = Self.tokenToSave(input: token, removeToken: removeToken)
         do {
             try onSave(serverURL, newToken)
             dismiss()

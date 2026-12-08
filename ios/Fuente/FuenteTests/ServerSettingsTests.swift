@@ -81,6 +81,14 @@ struct ServerSettingsTests {
         #expect(!settings.hasToken)
     }
 
+    @Test func settingsFieldDecidesWhetherToKeepReplaceOrRemoveToken() {
+        #expect(SettingsView.tokenToSave(input: "", removeToken: false) == nil)
+        #expect(SettingsView.tokenToSave(input: "  \n", removeToken: false) == nil)
+        #expect(SettingsView.tokenToSave(input: " new-token ", removeToken: false) == "new-token")
+        #expect(SettingsView.tokenToSave(input: "", removeToken: true) == "")
+        #expect(SettingsView.tokenToSave(input: "new-token", removeToken: true) == "new-token")
+    }
+
     @Test func invalidAddressIsNotSaved() throws {
         let settings = makeSettings()
         try settings.save(serverURL: "https://good.example", token: nil)
