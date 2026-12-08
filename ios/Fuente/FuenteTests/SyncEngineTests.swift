@@ -371,7 +371,7 @@ struct ServerDestinationTests {
     }
 
     // Older servers reply with plain text and ignore deleted_uuids.
-    @Test func rejectsDeletionsWhenServerDoesNotAcknowledgeThem() async {
+    @Test func rejectsDeletionsWhenServerDoesNotAcknowledgeThem() async throws {
         let client = CapturingClient()
         client.reply = "Payload ingested successfully"
         let destination = ServerDestination(client: client, userID: "tester")
@@ -382,7 +382,7 @@ struct ServerDestinationTests {
             ))
         }
         // Batches without deletions don't need the acknowledgement.
-        try? await destination.deliver(SyncBatch(
+        try await destination.deliver(SyncBatch(
             typeIdentifier: heartRateType.identifier, records: [Health_HealthRecord()], deletedUUIDs: []
         ))
         #expect(client.payloads.count == 2)

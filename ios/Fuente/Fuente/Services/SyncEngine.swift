@@ -26,6 +26,8 @@ struct SyncSummary: Equatable {
     var recordsSent = 0
     var deletionsSent = 0
     var failedTypes: [String] = []
+    // Distinct error messages behind failedTypes, so the UI can say why.
+    var failureReasons: [String] = []
     var cancelled = false
 }
 
@@ -87,6 +89,10 @@ final class SyncEngine {
                 }
                 Self.logger.error("Sync failed for \(type.identifier, privacy: .public): \(error.localizedDescription)")
                 summary.failedTypes.append(type.identifier)
+                let reason = error.localizedDescription
+                if !summary.failureReasons.contains(reason) {
+                    summary.failureReasons.append(reason)
+                }
             }
 
             progress.completedTypes += 1

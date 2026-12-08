@@ -182,10 +182,13 @@ final class ExportViewModel: ObservableObject {
                 : "✅ Synced \(counts)."
         }
         let failed = summary.failedTypes.map(friendlyName).joined(separator: ", ")
+        let reasons = summary.failureReasons.isEmpty
+            ? ""
+            : " " + summary.failureReasons.joined(separator: " ")
         if summary.recordsSent == 0 && summary.deletionsSent == 0 {
-            return "❌ Nothing synced. Failed: \(failed). They'll retry next sync."
+            return "❌ Nothing synced. Failed: \(failed).\(reasons) They'll retry next sync."
         }
-        return "⚠️ Synced \(counts). Failed: \(failed). They'll retry next sync."
+        return "⚠️ Synced \(counts). Failed: \(failed).\(reasons) They'll retry next sync."
     }
 
     static func friendlyName(_ identifier: String) -> String {

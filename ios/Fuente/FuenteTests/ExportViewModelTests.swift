@@ -103,10 +103,73 @@ struct ExportViewModelTests {
             == "⚠️ Synced 3 new, 1 deleted. Failed: StepCount. They'll retry next sync.")
     }
 
+    @Test func messageIncludesFailureReasons() {
+        let summary = SyncSummary(
+            failedTypes: [HKQuantityTypeIdentifier.stepCount.rawValue],
+            failureReasons: [ServerDestinationError.deletionsNotAcknowledged.localizedDescription]
+        )
+
+        #expect(ExportViewModel.message(for: summary)
+            == "❌ Nothing synced. Failed: StepCount. Server didn't confirm deletions. "
+            + "Update the Fuente server and sync again. They'll retry next sync.")
+    }
+
+    // Cancel, then Sync: the new sync must not upload while the cancelled
+    // sync's upload is still in flight, or batches could arrive out of order.
+    @Test func syncAfterCancelWaitsForInFlightUpload() async throws {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        let destination = SlowDestination()
+        let viewModel = ExportViewModel(
+            healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination, batchSize: 10
+        )
+
+        viewModel.startExport()
+        try await waitUntil { destination.started == 1 }
+        viewModel.cancelExport()
+        viewModel.startExport()
+        try await waitUntil { destination.finished == 2 && !viewModel.isExporting }
+
+        // The cancelled sync saved no anchor, so the batch is sent twice,
+        // one upload after the other.
+        #expect(destination.maxConcurrent == 1)
+        #expect(viewModel.statusMessage == "✅ Synced 1 new.")
+    }
+
     @Test func messageWhenEveryTypeFailedSaysNothingSynced() {
         let summary = SyncSummary(failedTypes: [HKQuantityTypeIdentifier.stepCount.rawValue])
 
         #expect(ExportViewModel.message(for: summary)
             == "❌ Nothing synced. Failed: StepCount. They'll retry next sync.")
+    }
+}
+
+// Holds each upload open briefly and records how many overlap.
+@MainActor
+final class SlowDestination: SyncDestination {
+    private(set) var started = 0
+    private(set) var finished = 0
+    private(set) var maxConcurrent = 0
+    private var active = 0
+
+    func deliver(_ batch: SyncBatch) async throws {
+        started += 1
+        active += 1
+        maxConcurrent = max(maxConcurrent, active)
+        try await Task.sleep(for: .milliseconds(100))
+        active -= 1
+        finished += 1
+    }
+}
+
+@MainActor
+func waitUntil(timeout: Duration = .seconds(5), _ condition: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + timeout
+    while !condition() {
+        guard ContinuousClock.now < deadline else {
+            Issue.record("Timed out waiting for condition")
+            return
+        }
+        try await Task.sleep(for: .milliseconds(10))
     }
 }
