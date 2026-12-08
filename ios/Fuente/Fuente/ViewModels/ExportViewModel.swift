@@ -113,6 +113,25 @@ final class ExportViewModel: ObservableObject {
         self.statusMessage = "Export cancelled."
     }
 
+    // Saves the server settings. Anchors record what the current server has
+    // received, so pointing at a different server resets them and the next
+    // sync sends the full history there. Re-sending to the same server under
+    // a new address is harmless: it skips UUIDs it already has.
+    func saveServerSettings(serverURL: String, token: String?) throws {
+        guard !isExporting else { return }
+        let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let newURL = ServerSettings.normalizedURL(trimmed)
+        if !trimmed.isEmpty, newURL == nil {
+            throw ServerSettingsError.invalidURL
+        }
+        let oldURL = try? settings.config().serverURL
+        if newURL != oldURL {
+            try anchors.reset()
+            self.statusMessage = "Server changed. Next sync will send your full history."
+        }
+        try settings.save(serverURL: trimmed, token: token)
+    }
+
     // Forgets sync progress so the next sync re-exports the full history.
     func resetSyncState() {
         guard !isExporting else { return }

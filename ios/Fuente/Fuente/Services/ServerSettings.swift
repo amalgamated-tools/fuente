@@ -74,14 +74,26 @@ struct KeychainTokenStore: TokenStore {
     }
 
     func write(_ token: String?) throws {
-        let deleteStatus = SecItemDelete(query as CFDictionary)
-        guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else {
-            throw KeychainError.unexpectedStatus(deleteStatus)
+        guard let token, !token.isEmpty else {
+            let status = SecItemDelete(query as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else {
+                throw KeychainError.unexpectedStatus(status)
+            }
+            return
         }
-        guard let token, !token.isEmpty else { return }
+
+        // Update in place rather than delete-then-add, so a failed write
+        // leaves the previous token intact.
+        let data = Data(token.utf8)
+        let updateStatus = SecItemUpdate(query as CFDictionary,
+                                         [kSecValueData as String: data] as CFDictionary)
+        if updateStatus == errSecSuccess { return }
+        guard updateStatus == errSecItemNotFound else {
+            throw KeychainError.unexpectedStatus(updateStatus)
+        }
 
         var attributes = query
-        attributes[kSecValueData as String] = Data(token.utf8)
+        attributes[kSecValueData as String] = data
         // Readable after first unlock so background sync can use it later;
         // never migrates to another device through backups.
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -157,9 +169,9 @@ final class ServerSettings: ObservableObject {
               components.query == nil, components.fragment == nil else { return nil }
 
         var path = components.path
-        for suffix in ["/api/v1/tracks/stream", "/"] where path.hasSuffix(suffix) {
-            path.removeLast(suffix.count)
-        }
+        while path.hasSuffix("/") { path.removeLast() }
+        let endpoint = "/api/v1/tracks/stream"
+        if path.hasSuffix(endpoint) { path.removeLast(endpoint.count) }
         components.path = path
         return components.url
     }

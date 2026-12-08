@@ -112,7 +112,7 @@ struct ContentView: View {
             .padding()
         }
         .sheet(isPresented: $showingSettings) {
-            SettingsView(settings: viewModel.settings)
+            SettingsView(settings: viewModel.settings, onSave: viewModel.saveServerSettings)
         }
     }
 }

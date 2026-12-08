@@ -9,6 +9,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var settings: ServerSettings
+    let onSave: (_ serverURL: String, _ token: String?) throws -> Void
     @Environment(\.dismiss) private var dismiss
 
     @State private var serverURL = ""
@@ -72,7 +73,7 @@ struct SettingsView: View {
         // nil keeps the saved token; "" removes it.
         let newToken: String? = !token.isEmpty ? token : (removeToken ? "" : nil)
         do {
-            try settings.save(serverURL: serverURL, token: newToken)
+            try onSave(serverURL, newToken)
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

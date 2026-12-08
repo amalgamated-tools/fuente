@@ -143,6 +143,63 @@ struct ExportViewModelTests {
             == "❌ Nothing synced. Failed: StepCount. They'll retry next sync.")
     }
 
+    private func makeSettings(serverURL: String) throws -> ServerSettings {
+        let suite = "ExportViewModelTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        let settings = ServerSettings(defaults: defaults, tokens: InMemoryTokenStore())
+        try settings.save(serverURL: serverURL, token: nil)
+        return settings
+    }
+
+    private func makeAnchor() -> HKQueryAnchor {
+        HKQueryAnchor(fromValue: 1)
+    }
+
+    @Test func changingServerResetsAnchors() async throws {
+        let anchors = InMemoryAnchorStore()
+        try anchors.save(makeAnchor(), for: heartRateType.identifier)
+        let viewModel = ExportViewModel(
+            healthKit: ScriptedHealthKit(), anchors: anchors, destination: RecordingDestination(),
+            settings: try makeSettings(serverURL: "http://10.0.0.2:8080")
+        )
+
+        try viewModel.saveServerSettings(serverURL: "https://other.example", token: nil)
+
+        #expect(anchors.anchors.isEmpty)
+        #expect(viewModel.settings.serverURLString == "https://other.example")
+        #expect(viewModel.statusMessage == "Server changed. Next sync will send your full history.")
+    }
+
+    @Test func sameServerOrTokenOnlyChangeKeepsAnchors() async throws {
+        let anchors = InMemoryAnchorStore()
+        try anchors.save(makeAnchor(), for: heartRateType.identifier)
+        let viewModel = ExportViewModel(
+            healthKit: ScriptedHealthKit(), anchors: anchors, destination: RecordingDestination(),
+            settings: try makeSettings(serverURL: "http://10.0.0.2:8080")
+        )
+
+        // Same server written differently, plus a new token.
+        try viewModel.saveServerSettings(serverURL: "http://10.0.0.2:8080/", token: "new-token")
+
+        #expect(anchors.anchors.count == 1)
+        #expect(try viewModel.settings.config().apiToken == "new-token")
+    }
+
+    @Test func invalidServerAddressKeepsAnchors() async throws {
+        let anchors = InMemoryAnchorStore()
+        try anchors.save(makeAnchor(), for: heartRateType.identifier)
+        let viewModel = ExportViewModel(
+            healthKit: ScriptedHealthKit(), anchors: anchors, destination: RecordingDestination(),
+            settings: try makeSettings(serverURL: "http://10.0.0.2:8080")
+        )
+
+        #expect(throws: ServerSettingsError.invalidURL) {
+            try viewModel.saveServerSettings(serverURL: "ftp://bad.example", token: nil)
+        }
+        #expect(anchors.anchors.count == 1)
+    }
+
     @Test func syncStopsBeforeHealthKitWhenServerIsNotConfigured() async {
         let healthKit = ScriptedHealthKit()
         let destination = RecordingDestination()

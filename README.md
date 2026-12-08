@@ -152,7 +152,7 @@ Copy `.env.sample` to `.env` and adjust as needed.
 ## Docker deployment
 
 ```bash
-# Both compose files require a token
+# Both setups require a token (the Postgres file is an overlay on docker-compose.yml, which passes it through)
 export FUENTE_API_TOKEN=$(openssl rand -hex 32)
 
 # SQLite (data stored in the fuente-data Docker volume)

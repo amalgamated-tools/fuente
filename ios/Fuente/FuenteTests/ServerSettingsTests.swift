@@ -35,6 +35,8 @@ struct ServerSettingsTests {
         ("fuente.example.com", "https://fuente.example.com"),
         ("http://192.168.1.10:8080/", "http://192.168.1.10:8080"),
         ("http://192.168.1.10:8080/api/v1/tracks/stream", "http://192.168.1.10:8080"),
+        ("http://192.168.1.10:8080/api/v1/tracks/stream/", "http://192.168.1.10:8080"),
+        ("https://example.com//", "https://example.com"),
         ("https://example.com/fuente/", "https://example.com/fuente"),
         ("  https://fuente.example.com \n", "https://fuente.example.com"),
     ])
