@@ -161,7 +161,8 @@ final class ServerSettings: ObservableObject {
     // internet unencrypted: http:// only for local and Tailscale addresses.
     static func validatedURL(_ string: String) throws -> URL {
         guard let url = normalizedURL(string) else { throw ServerSettingsError.invalidURL }
-        if url.scheme?.lowercased() == "http", !isLocalHost(url.host() ?? "") {
+        // Judge the decoded host: "8%2e8%2e8%2e8" is 8.8.8.8 once decoded.
+        if url.scheme?.lowercased() == "http", !isLocalHost(url.host(percentEncoded: false) ?? "") {
             throw ServerSettingsError.insecureURL
         }
         return url
