@@ -84,4 +84,7 @@ message WorkoutEvent {
 message HealthExportPayload {
   string user_id = 1;
   repeated HealthRecord records = 2;
+  // UUIDs of samples deleted from HealthKit since the last sync. Receivers
+  // should remove any stored record with a matching uuid.
+  repeated string deleted_uuids = 3;
 }

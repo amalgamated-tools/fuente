@@ -1,0 +1,318 @@
+//
+//  SyncEngineTests.swift
+//  FuenteTests
+//
+//  Drives SyncEngine against a scripted HealthKit fake that hands out real
+//  HKQueryAnchor values, so batching, resuming, retries and deletions are
+//  exercised without a live HealthKit store.
+//
+
+import Foundation
+import HealthKit
+import SwiftProtobuf
+import Testing
+@testable import Fuente
+
+// MARK: - Fakes
+
+// A per-type change log. Anchors are offsets into the log, so a query from
+// an anchor returns only what was appended after it — like HealthKit.
+final class ScriptedHealthKit: HealthKitServiceProtocol {
+    enum Change {
+        case add(HKSample)
+        case delete(UUID)
+    }
+
+    var typesToRead: Set<HKSampleType> = []
+    private(set) var log: [String: [Change]] = [:]
+    var failingTypes: Set<String> = []
+    private(set) var queryCount = 0
+    // Keeps issued anchors alive and maps each back to its offset.
+    private var offsets: [ObjectIdentifier: (anchor: HKQueryAnchor, offset: Int)] = [:]
+
+    func append(_ changes: [Change], to type: HKSampleType) {
+        typesToRead.insert(type)
+        log[type.identifier, default: []].append(contentsOf: changes)
+    }
+
+    func requestAuthorization() async throws {}
+
+    func fetchChanges(for sampleType: HKSampleType, anchor: HKQueryAnchor?, limit: Int) async throws -> SampleChanges {
+        queryCount += 1
+        if failingTypes.contains(sampleType.identifier) {
+            throw HealthKitServiceError.queryFailed(type: sampleType.identifier, underlying: CocoaError(.featureUnsupported))
+        }
+
+        let start = anchor.flatMap { offsets[ObjectIdentifier($0)]?.offset } ?? 0
+        let all = log[sampleType.identifier] ?? []
+        let page = all[start..<min(start + limit, all.count)]
+
+        let newAnchor = HKQueryAnchor(fromValue: start + page.count)
+        offsets[ObjectIdentifier(newAnchor)] = (newAnchor, start + page.count)
+
+        var added: [HKSample] = []
+        var deleted: [UUID] = []
+        for change in page {
+            switch change {
+            case .add(let sample): added.append(sample)
+            case .delete(let uuid): deleted.append(uuid)
+            }
+        }
+        return SampleChanges(added: added, deletedUUIDs: deleted, newAnchor: newAnchor)
+    }
+}
+
+final class InMemoryAnchorStore: AnchorStore {
+    var anchors: [String: HKQueryAnchor] = [:]
+
+    func anchor(for typeIdentifier: String) -> HKQueryAnchor? { anchors[typeIdentifier] }
+    func save(_ anchor: HKQueryAnchor, for typeIdentifier: String) throws { anchors[typeIdentifier] = anchor }
+    func reset() throws { anchors = [:] }
+}
+
+final class RecordingDestination: SyncDestination {
+    private(set) var batches: [SyncBatch] = []
+    // Batches for these types throw instead of being accepted.
+    var rejectingTypes: Set<String> = []
+
+    func deliver(_ batch: SyncBatch) async throws {
+        if rejectingTypes.contains(batch.typeIdentifier) {
+            throw URLError(.cannotConnectToHost)
+        }
+        batches.append(batch)
+    }
+
+    var allRecordUUIDs: [String] { batches.flatMap { $0.records.map(\.uuid) } }
+    var allDeletedUUIDs: [String] { batches.flatMap(\.deletedUUIDs) }
+}
+
+let heartRateType = HKQuantityType(.heartRate)
+let stepCountType = HKQuantityType(.stepCount)
+
+func heartRateSample(_ bpm: Double = 70) -> HKQuantitySample {
+    let now = Date()
+    return HKQuantitySample(
+        type: heartRateType,
+        quantity: HKQuantity(unit: .count().unitDivided(by: .minute()), doubleValue: bpm),
+        start: now, end: now)
+}
+
+func stepSample(_ steps: Double = 100) -> HKQuantitySample {
+    let now = Date()
+    return HKQuantitySample(
+        type: stepCountType,
+        quantity: HKQuantity(unit: .count(), doubleValue: steps),
+        start: now.addingTimeInterval(-60), end: now)
+}
+
+// MARK: - Tests
+
+@MainActor
+struct SyncEngineTests {
+
+    @Test func initialSyncSendsFullHistoryInBatches() async {
+        let hk = ScriptedHealthKit()
+        let samples = (0..<5).map { heartRateSample(Double(60 + $0)) }
+        hk.append(samples.map { .add($0) }, to: heartRateType)
+        let destination = RecordingDestination()
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination, batchSize: 2)
+
+        let summary = await engine.sync(types: [heartRateType])
+
+        #expect(destination.batches.map(\.records.count) == [2, 2, 1])
+        #expect(destination.allRecordUUIDs == samples.map(\.uuid.uuidString))
+        #expect(summary == SyncSummary(recordsSent: 5))
+    }
+
+    @Test func secondSyncWithNoChangesSendsNothing() async {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample()), .add(heartRateSample())], to: heartRateType)
+        let anchors = InMemoryAnchorStore()
+        let destination = RecordingDestination()
+        let engine = SyncEngine(healthKit: hk, anchors: anchors, destination: destination, batchSize: 10)
+
+        _ = await engine.sync(types: [heartRateType])
+        let batchesAfterFirst = destination.batches.count
+        let summary = await engine.sync(types: [heartRateType])
+
+        #expect(destination.batches.count == batchesAfterFirst)
+        #expect(summary == SyncSummary())
+    }
+
+    @Test func laterSyncSendsOnlyNewSamplesAndDeletions() async throws {
+        let hk = ScriptedHealthKit()
+        let old = heartRateSample(60)
+        hk.append([.add(old), .add(heartRateSample(61))], to: heartRateType)
+        let destination = RecordingDestination()
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination, batchSize: 10)
+        _ = await engine.sync(types: [heartRateType])
+
+        let fresh = heartRateSample(90)
+        hk.append([.add(fresh), .delete(old.uuid)], to: heartRateType)
+        let summary = await engine.sync(types: [heartRateType])
+
+        let last = try #require(destination.batches.last)
+        #expect(last.records.map(\.uuid) == [fresh.uuid.uuidString])
+        #expect(last.deletedUUIDs == [old.uuid.uuidString])
+        #expect(summary == SyncSummary(recordsSent: 1, deletionsSent: 1))
+    }
+
+    // When the history is an exact multiple of the batch size, the engine
+    // needs one extra (empty) query to learn it's done, and must not deliver
+    // an empty batch.
+    @Test func exactMultipleOfBatchSizeStopsWithoutEmptyBatch() async {
+        let hk = ScriptedHealthKit()
+        hk.append((0..<4).map { _ in .add(heartRateSample()) }, to: heartRateType)
+        let destination = RecordingDestination()
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination, batchSize: 2)
+
+        let summary = await engine.sync(types: [heartRateType])
+
+        #expect(destination.batches.map(\.records.count) == [2, 2])
+        #expect(hk.queryCount == 3)
+        #expect(summary.recordsSent == 4)
+    }
+
+    // A rejected delivery must not advance the anchor, so the same changes
+    // are retried next time — while other types still sync.
+    @Test func failedDeliveryIsRetriedOnNextSync() async {
+        let hk = ScriptedHealthKit()
+        let hr = heartRateSample()
+        let steps = stepSample()
+        hk.append([.add(hr)], to: heartRateType)
+        hk.append([.add(steps)], to: stepCountType)
+        let destination = RecordingDestination()
+        destination.rejectingTypes = [heartRateType.identifier]
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination, batchSize: 10)
+
+        let first = await engine.sync(types: [heartRateType, stepCountType])
+
+        #expect(first.failedTypes == [heartRateType.identifier])
+        #expect(destination.allRecordUUIDs == [steps.uuid.uuidString])
+
+        destination.rejectingTypes = []
+        let second = await engine.sync(types: [heartRateType, stepCountType])
+
+        #expect(second == SyncSummary(recordsSent: 1))
+        #expect(destination.allRecordUUIDs == [steps.uuid.uuidString, hr.uuid.uuidString])
+    }
+
+    @Test func healthKitQueryFailureIsReportedPerType() async {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        hk.append([.add(stepSample())], to: stepCountType)
+        hk.failingTypes = [stepCountType.identifier]
+        let destination = RecordingDestination()
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination, batchSize: 10)
+
+        let summary = await engine.sync(types: [heartRateType, stepCountType])
+
+        #expect(summary.recordsSent == 1)
+        #expect(summary.failedTypes == [stepCountType.identifier])
+    }
+
+    @Test func cancelledSyncStopsAndReportsCancellation() async {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        let destination = RecordingDestination()
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination, batchSize: 10)
+
+        let task = Task { @MainActor in
+            await engine.sync(types: [heartRateType])
+        }
+        task.cancel()
+        let summary = await task.value
+
+        #expect(summary.cancelled)
+        #expect(destination.batches.isEmpty)
+    }
+
+    @Test func progressReportsEveryTypeCompleting() async {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        hk.append([.add(stepSample())], to: stepCountType)
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: RecordingDestination(), batchSize: 10)
+        var updates: [SyncProgress] = []
+
+        _ = await engine.sync(types: [heartRateType, stepCountType]) { updates.append($0) }
+
+        #expect(updates.last?.completedTypes == 2)
+        #expect(updates.last?.totalTypes == 2)
+        #expect(updates.last?.recordsSent == 2)
+    }
+}
+
+@MainActor
+struct FileAnchorStoreTests {
+
+    private func temporaryFileURL() -> URL {
+        FileManager.default.temporaryDirectory
+            .appending(path: "FuenteTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+            .appending(path: "anchors.json")
+    }
+
+    @Test func savedAnchorSurvivesReload() throws {
+        let url = temporaryFileURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+        try FileAnchorStore(fileURL: url).save(HKQueryAnchor(fromValue: 42), for: "type.a")
+        let reloaded = FileAnchorStore(fileURL: url)
+
+        #expect(reloaded.anchor(for: "type.a") != nil)
+        #expect(reloaded.anchor(for: "type.b") == nil)
+    }
+
+    @Test func resetForgetsEveryAnchor() throws {
+        let url = temporaryFileURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = FileAnchorStore(fileURL: url)
+        try store.save(HKQueryAnchor(fromValue: 1), for: "type.a")
+
+        try store.reset()
+
+        #expect(store.anchor(for: "type.a") == nil)
+        #expect(FileAnchorStore(fileURL: url).anchor(for: "type.a") == nil)
+    }
+
+    @Test func missingOrCorruptFileStartsEmpty() throws {
+        let url = temporaryFileURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        #expect(FileAnchorStore(fileURL: url).anchor(for: "type.a") == nil)
+
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: url)
+
+        #expect(FileAnchorStore(fileURL: url).anchor(for: "type.a") == nil)
+    }
+}
+
+@MainActor
+struct ServerDestinationTests {
+
+    final class CapturingClient: ExportClientProtocol {
+        var payloads: [Data] = []
+        func upload(_ payload: Data) async throws -> String {
+            payloads.append(payload)
+            return "ok"
+        }
+    }
+
+    @Test func deliversRecordsAndDeletionsAsOnePayload() async throws {
+        let client = CapturingClient()
+        let destination = ServerDestination(client: client, userID: "tester")
+        var record = Health_HealthRecord()
+        record.uuid = "added-1"
+
+        try await destination.deliver(SyncBatch(
+            typeIdentifier: heartRateType.identifier,
+            records: [record],
+            deletedUUIDs: ["gone-1", "gone-2"]
+        ))
+
+        let data = try #require(client.payloads.first)
+        let payload = try Health_HealthExportPayload(serializedBytes: data)
+        #expect(payload.userID == "tester")
+        #expect(payload.records.map(\.uuid) == ["added-1"])
+        #expect(payload.deletedUuids == ["gone-1", "gone-2"])
+    }
+}

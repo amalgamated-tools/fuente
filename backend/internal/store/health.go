@@ -80,7 +80,12 @@ type WorkoutEvent struct {
 type InsertResult struct {
 	Inserted int
 	Skipped  int
+	Deleted  int
 }
+
+// deleteChunkSize bounds the number of bind parameters in a single
+// DELETE ... WHERE uuid IN (...) statement.
+const deleteChunkSize = 500
 
 type HealthStore struct {
 	bunDB *bun.DB
@@ -90,8 +95,16 @@ func NewHealthStore(database *db.DB) *HealthStore {
 	return &HealthStore{bunDB: database.Bun}
 }
 
+// InsertRecords persists records, skipping any whose uuid is already stored.
 func (s *HealthStore) InsertRecords(ctx context.Context, records []*pb.HealthRecord) (*InsertResult, error) {
-	if len(records) == 0 {
+	return s.ApplyChanges(ctx, records, nil)
+}
+
+// ApplyChanges inserts records and removes records whose uuid appears in
+// deletedUUIDs, all in a single transaction. Inserts run first, so a uuid
+// present in both lists ends up deleted.
+func (s *HealthStore) ApplyChanges(ctx context.Context, records []*pb.HealthRecord, deletedUUIDs []string) (*InsertResult, error) {
+	if len(records) == 0 && len(deletedUUIDs) == 0 {
 		return &InsertResult{}, nil
 	}
 
@@ -110,6 +123,15 @@ func (s *HealthStore) InsertRecords(ctx context.Context, records []*pb.HealthRec
 				return fmt.Errorf("record %s: %w", uuid, err)
 			}
 		}
+
+		for start := 0; start < len(deletedUUIDs); start += deleteChunkSize {
+			end := min(start+deleteChunkSize, len(deletedUUIDs))
+			n, err := s.deleteRecords(ctx, tx, deletedUUIDs[start:end])
+			if err != nil {
+				return fmt.Errorf("delete records: %w", err)
+			}
+			result.Deleted += n
+		}
 		return nil
 	})
 	if err != nil {
@@ -119,9 +141,56 @@ func (s *HealthStore) InsertRecords(ctx context.Context, records []*pb.HealthRec
 	slog.InfoContext(ctx, "✅ Records persisted",
 		slog.Int("inserted", result.Inserted),
 		slog.Int("skipped", result.Skipped),
+		slog.Int("deleted", result.Deleted),
 	)
 
 	return result, nil
+}
+
+// deleteRecords removes health records by uuid, along with any workouts they
+// own. Workout events go with their workout via ON DELETE CASCADE.
+func (s *HealthStore) deleteRecords(ctx context.Context, tx bun.Tx, uuids []string) (int, error) {
+	var workoutIDs []int64
+	err := tx.NewSelect().
+		TableExpr("health_records").
+		Column("workout_id").
+		Where("uuid IN (?)", bun.In(uuids)).
+		Where("workout_id IS NOT NULL").
+		Scan(ctx, &workoutIDs)
+	if err != nil {
+		return 0, fmt.Errorf("find workouts: %w", err)
+	}
+
+	res, err := tx.NewDelete().
+		TableExpr("health_records").
+		Where("uuid IN (?)", bun.In(uuids)).
+		Exec(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("delete health records: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("check rows affected: %w", err)
+	}
+
+	if len(workoutIDs) > 0 {
+		// SQLite only enforces ON DELETE CASCADE when foreign_keys is on, so
+		// remove events explicitly rather than relying on it.
+		if _, err := tx.NewDelete().
+			TableExpr("workout_events").
+			Where("workout_id IN (?)", bun.In(workoutIDs)).
+			Exec(ctx); err != nil {
+			return 0, fmt.Errorf("delete workout events: %w", err)
+		}
+		if _, err := tx.NewDelete().
+			TableExpr("workouts").
+			Where("id IN (?)", bun.In(workoutIDs)).
+			Exec(ctx); err != nil {
+			return 0, fmt.Errorf("delete workouts: %w", err)
+		}
+	}
+
+	return int(n), nil
 }
 
 func (s *HealthStore) insertRecord(ctx context.Context, tx bun.Tx, rec *pb.HealthRecord, result *InsertResult) error {

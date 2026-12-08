@@ -18,6 +18,12 @@ import (
 
 func setupTestHandler(t *testing.T) *HealthHandler {
 	t.Helper()
+	h, _ := setupTestHandlerWithDB(t)
+	return h
+}
+
+func setupTestHandlerWithDB(t *testing.T) (*HealthHandler, *sql.DB) {
+	t.Helper()
 	sqlDB, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatalf("open in-memory db: %v", err)
@@ -31,7 +37,7 @@ func setupTestHandler(t *testing.T) *HealthHandler {
 
 	database := &db.DB{DB: sqlDB, Bun: db.NewBunDB(sqlDB, db.DialectSQLite), Dialect: db.DialectSQLite}
 	s := store.NewHealthStore(database)
-	return NewHealthHandler(s)
+	return NewHealthHandler(s), sqlDB
 }
 
 func TestStreamHealthData_RejectsNonPost(t *testing.T) {
@@ -215,5 +221,88 @@ func TestStreamHealthData_WithSourceAndDevice(t *testing.T) {
 	}
 	if resp["inserted"] != 1 {
 		t.Fatalf("expected 1 inserted, got %d", resp["inserted"])
+	}
+}
+
+// postPayload marshals payload, sends it to the stream handler, and returns
+// the decoded JSON counts.
+func postPayload(t *testing.T, h *HealthHandler, payload *pb.HealthExportPayload) map[string]int {
+	t.Helper()
+	body, err := proto.Marshal(payload)
+	if err != nil {
+		t.Fatalf("failed to marshal payload: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/tracks/stream", bytes.NewReader(body))
+	rr := httptest.NewRecorder()
+	h.StreamHealthData(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
+	}
+	var resp map[string]int
+	if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	return resp
+}
+
+func countRows(t *testing.T, sqlDB *sql.DB, table string) int {
+	t.Helper()
+	var n int
+	if err := sqlDB.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n); err != nil {
+		t.Fatalf("count %s: %v", table, err)
+	}
+	return n
+}
+
+func TestStreamHealthData_DeletesRecordsAndWorkouts(t *testing.T) {
+	h, sqlDB := setupTestHandlerWithDB(t)
+	start := timestamppb.Now()
+
+	postPayload(t, h, &pb.HealthExportPayload{
+		Records: []*pb.HealthRecord{
+			{Uuid: "keep", Type: "HKQuantityTypeIdentifierStepCount", Value: 10, Unit: "count"},
+			{Uuid: "gone", Type: "HKQuantityTypeIdentifierStepCount", Value: 20, Unit: "count"},
+			{
+				Uuid: "run", Type: "HKWorkoutTypeIdentifier", Value: 600, Unit: "s",
+				Workout: &pb.Workout{
+					ActivityType: 37,
+					Duration:     600,
+					Events:       []*pb.WorkoutEvent{{Type: 1, StartDate: start, EndDate: start}},
+				},
+			},
+		},
+	})
+
+	resp := postPayload(t, h, &pb.HealthExportPayload{
+		DeletedUuids: []string{"gone", "run", "never-stored"},
+	})
+
+	if resp["deleted"] != 2 {
+		t.Fatalf("expected 2 deleted, got %d", resp["deleted"])
+	}
+	if got := countRows(t, sqlDB, "health_records"); got != 1 {
+		t.Fatalf("expected 1 health record left, got %d", got)
+	}
+	if got := countRows(t, sqlDB, "workouts"); got != 0 {
+		t.Fatalf("expected workouts removed, got %d", got)
+	}
+	if got := countRows(t, sqlDB, "workout_events"); got != 0 {
+		t.Fatalf("expected workout events removed, got %d", got)
+	}
+}
+
+func TestStreamHealthData_InsertAndDeleteInSamePayload(t *testing.T) {
+	h, sqlDB := setupTestHandlerWithDB(t)
+
+	resp := postPayload(t, h, &pb.HealthExportPayload{
+		Records:      []*pb.HealthRecord{{Uuid: "a", Type: "HKQuantityTypeIdentifierStepCount", Value: 1}},
+		DeletedUuids: []string{"a"},
+	})
+
+	if resp["inserted"] != 1 || resp["deleted"] != 1 {
+		t.Fatalf("expected 1 inserted and 1 deleted, got %v", resp)
+	}
+	if got := countRows(t, sqlDB, "health_records"); got != 0 {
+		t.Fatalf("expected no health records, got %d", got)
 	}
 }

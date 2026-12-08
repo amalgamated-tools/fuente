@@ -10,10 +10,18 @@
 import Foundation
 import HealthKit
 
+// Samples added and deleted after an anchor, plus the anchor to resume from.
+struct SampleChanges {
+    let added: [HKSample]
+    let deletedUUIDs: [UUID]
+    let newAnchor: HKQueryAnchor
+}
+
 protocol HealthKitServiceProtocol {
     var typesToRead: Set<HKSampleType> { get }
     func requestAuthorization() async throws
-    func fetchSamples(for sampleType: HKSampleType) async throws -> [HKSample]
+    // Returns at most `limit` changes after `anchor` (nil = from the start).
+    func fetchChanges(for sampleType: HKSampleType, anchor: HKQueryAnchor?, limit: Int) async throws -> SampleChanges
 }
 
 enum HealthKitServiceError: LocalizedError {
@@ -32,14 +40,6 @@ enum HealthKitServiceError: LocalizedError {
 
 final class HealthKitService: HealthKitServiceProtocol {
     let healthStore = HKHealthStore()
-
-    // Max samples fetched per HealthKit type. Capped in DEBUG builds for fast
-    // iteration; unlimited in release so a full export is streamed.
-    #if DEBUG
-    var sampleLimit: Int? = 10
-    #else
-    var sampleLimit: Int? = nil
-    #endif
 
     let fullQuantityTypes: [HKQuantityTypeIdentifier] = [
         // Vital Signs & Body Metrics
@@ -94,15 +94,20 @@ final class HealthKitService: HealthKitServiceProtocol {
         try await healthStore.requestAuthorization(toShare: [], read: typesToRead)
     }
 
-    func fetchSamples(for sampleType: HKSampleType) async throws -> [HKSample] {
-        let descriptor = HKSampleQueryDescriptor(
+    func fetchChanges(for sampleType: HKSampleType, anchor: HKQueryAnchor?, limit: Int) async throws -> SampleChanges {
+        let descriptor = HKAnchoredObjectQueryDescriptor(
             predicates: [.sample(type: sampleType)],
-            sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)],
-            limit: sampleLimit ?? HKObjectQueryNoLimit
+            anchor: anchor,
+            limit: limit
         )
 
         do {
-            return try await descriptor.result(for: healthStore)
+            let result = try await descriptor.result(for: healthStore)
+            return SampleChanges(
+                added: result.addedSamples,
+                deletedUUIDs: result.deletedObjects.map(\.uuid),
+                newAnchor: result.newAnchor
+            )
         } catch {
             throw HealthKitServiceError.queryFailed(type: sampleType.identifier, underlying: error)
         }

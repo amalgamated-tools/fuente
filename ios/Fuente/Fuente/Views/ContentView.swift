@@ -61,16 +61,23 @@ struct ContentView: View {
                         }
                     }
                 } else {
-                    Button(action: {
-                        viewModel.startExport()
-                    }) {
-                        Text("Stream to Home Lab Backend")
-                            .bold()
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(Color.green)
-                            .foregroundColor(.white)
-                            .cornerRadius(12)
+                    VStack(spacing: 12) {
+                        Button(action: {
+                            viewModel.startExport()
+                        }) {
+                            Text("Sync to Fuente Server")
+                                .bold()
+                                .frame(maxWidth: .infinity)
+                                .padding()
+                                .background(Color.green)
+                                .foregroundColor(.white)
+                                .cornerRadius(12)
+                        }
+
+                        Button("Re-export Everything on Next Sync") {
+                            viewModel.resetSyncState()
+                        }
+                        .font(.footnote)
                     }
                 }
             }

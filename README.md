@@ -32,19 +32,23 @@ Fuente is a self-hosted health-data pipeline with two parts:
 
 ### iOS app
 
-The SwiftUI app requests HealthKit access, reads a broad set of quantity and category types, converts samples into the shared `HealthRecord` protobuf message, and serializes them into a `HealthExportPayload`.
+The SwiftUI app requests HealthKit access and syncs a broad set of quantity, category, and workout types incrementally. For each type it runs an anchored HealthKit query, converts new samples into the shared `HealthRecord` protobuf message, and sends them with any deleted sample UUIDs in batches of `HealthExportPayload`. The anchor for each type is saved only after the server accepts a batch. The first sync sends the full history; later syncs send only changes. "Re-export Everything on Next Sync" clears the saved anchors.
 
 Key files:
 
-- `ios/Fuente/Fuente/ContentView.swift`
-- `ios/Fuente/Fuente/Models/HealthKitManager.swift`
+- `ios/Fuente/Fuente/Services/SyncEngine.swift` — incremental sync loop
+- `ios/Fuente/Fuente/Services/AnchorStore.swift` — saved query anchors
+- `ios/Fuente/Fuente/Services/SyncDestination.swift` — where batches go
+- `ios/Fuente/Fuente/Services/HealthKitService.swift` — HealthKit access
+- `ios/Fuente/Fuente/Services/HealthRecordMapper.swift` — HealthKit → protobuf
+- `ios/Fuente/Fuente/ViewModels/ExportViewModel.swift`
 
 ### Backend
 
 The Go server starts on port `8080` and exposes three routes:
 
 - `GET  /api/health` — health check, returns `{"status":"ok"}`
-- `POST /api/v1/tracks/stream` — accepts a raw binary protobuf payload
+- `POST /api/v1/tracks/stream` — accepts a raw binary protobuf payload; inserts new records (deduped on UUID) and deletes any listed in `deleted_uuids`, in one transaction
 - `POST /api/v1/tracks/ingest` — accepts a `multipart/form-data` upload with the Apple Health export ZIP in a `file` part (the file part may be `application/zip` or `application/octet-stream` for iOS Shortcuts)
 
 For ZIP imports, the backend opens the archive, finds `export.xml`, and streams XML records out of the file instead of loading the whole export into memory.
@@ -67,7 +71,7 @@ Migrations are embedded in the binary and applied automatically on startup. The 
 The protobuf contract lives in `proto/health.proto` and defines:
 
 - `HealthRecord` — a single HealthKit sample with timestamps, value, unit, UUID, source, device, metadata, and optional workout details
-- `HealthExportPayload` — a batch of `HealthRecord` messages for a user
+- `HealthExportPayload` — a batch of `HealthRecord` messages for a user, plus `deleted_uuids` for samples removed from HealthKit (the server deletes matching records)
 - `SourceRevision` — originating app/source and its versions (mirrors `HKSourceRevision`)
 - `Device` — hardware that generated the sample (mirrors `HKDevice`)
 - `Workout` — workout aggregate statistics (mirrors `HKWorkout`)

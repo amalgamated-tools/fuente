@@ -3,16 +3,14 @@
 //  Fuente
 //
 //  UI-facing orchestrator: owns published state for the export screen and
-//  coordinates HealthKitService (fetch), HealthRecordMapper (HK -> proto),
-//  and ExportClient (network). Contains no HealthKit or URLSession calls
-//  of its own.
+//  drives SyncEngine, which does the incremental HealthKit export. Contains
+//  no HealthKit queries or networking of its own.
 //
 
 import Combine
 import Foundation
 import HealthKit
 import OSLog
-import SwiftProtobuf
 
 @MainActor
 final class ExportViewModel: ObservableObject {
@@ -24,9 +22,10 @@ final class ExportViewModel: ObservableObject {
     @Published var exportProgress: Double = 0.0 // Tracks between 0.0 and 1.0
 
     let healthKit: any HealthKitServiceProtocol
-    let client: any ExportClientProtocol
+    let anchors: any AnchorStore
+    let engine: SyncEngine
 
-    // Holds the in-flight export so it can be cancelled from the UI.
+    // Holds the in-flight sync so it can be cancelled from the UI.
     private var exportTask: Task<Void, Never>?
     private var exportGeneration: UInt64 = 0
 
@@ -34,12 +33,27 @@ final class ExportViewModel: ObservableObject {
     // are evaluated in a nonisolated context) so the MainActor-isolated
     // dependencies can be constructed in the MainActor-isolated body.
     convenience init() {
-        self.init(healthKit: HealthKitService(), client: ExportClient())
+        self.init(
+            healthKit: HealthKitService(),
+            anchors: FileAnchorStore(),
+            destination: ServerDestination(client: ExportClient())
+        )
     }
 
-    init(healthKit: any HealthKitServiceProtocol, client: any ExportClientProtocol) {
+    init(
+        healthKit: any HealthKitServiceProtocol,
+        anchors: any AnchorStore,
+        destination: any SyncDestination,
+        batchSize: Int = SyncEngine.defaultBatchSize
+    ) {
         self.healthKit = healthKit
-        self.client = client
+        self.anchors = anchors
+        self.engine = SyncEngine(
+            healthKit: healthKit,
+            anchors: anchors,
+            destination: destination,
+            batchSize: batchSize
+        )
     }
 
     func requestAuthorization() async {
@@ -68,20 +82,21 @@ final class ExportViewModel: ObservableObject {
     }
     #endif
 
-    // Kicks off an export, retaining the Task so it can be cancelled.
+    // Kicks off a sync, retaining the Task so it can be cancelled.
     func startExport() {
         exportTask?.cancel()
         exportGeneration &+= 1
         let generation = exportGeneration
         exportTask = Task { [weak self] in
-            _ = await self?.exportAllData(generation: generation)
+            _ = await self?.sync(generation: generation)
             if self?.exportGeneration == generation {
                 self?.exportTask = nil
             }
         }
     }
 
-    // Cancels an in-flight export and resets UI state immediately.
+    // Cancels an in-flight sync and resets UI state immediately. Batches
+    // already delivered stay synced; the next sync resumes from there.
     func cancelExport() {
         exportTask?.cancel()
         self.isExporting = false
@@ -89,12 +104,25 @@ final class ExportViewModel: ObservableObject {
         self.statusMessage = "Export cancelled."
     }
 
-    func exportAllData(generation: UInt64) async -> Data? {
+    // Forgets sync progress so the next sync re-exports the full history.
+    func resetSyncState() {
+        guard !isExporting else { return }
+        do {
+            try anchors.reset()
+            self.statusMessage = "Next sync will re-export everything."
+        } catch {
+            Self.logger.error("Failed to reset anchors: \(error.localizedDescription)")
+            self.statusMessage = "❌ Couldn't reset sync state: \(error.localizedDescription)"
+        }
+    }
+
+    // Returns nil if a newer sync superseded this one before it finished.
+    func sync(generation: UInt64) async -> SyncSummary? {
         guard exportGeneration == generation else { return nil }
         self.isExporting = true
         self.exportProgress = 0.0
 
-        // Re-request authorization before every export. HealthKit only
+        // Re-request authorization before every sync. HealthKit only
         // presents UI for types whose status is still "not determined" (e.g.
         // types added to typesToRead after the user first granted access) and
         // returns immediately otherwise — without this, queries for those
@@ -112,114 +140,55 @@ final class ExportViewModel: ObservableObject {
             return cancelIfOwned(generation: generation)
         }
 
-        let typesToRead = healthKit.typesToRead.sorted { $0.identifier < $1.identifier }
-        var allRecords = [Health_HealthRecord]()
-        var failedTypes = [String]()
-        let totalTypes = Double(typesToRead.count)
-
-        for (index, sampleType) in typesToRead.enumerated() {
-            guard exportGeneration == generation, !Task.isCancelled else {
-                return cancelIfOwned(generation: generation)
-            }
-
-            let friendlyName = sampleType.identifier
-                .replacingOccurrences(of: "HKQuantityTypeIdentifier", with: "")
-                .replacingOccurrences(of: "HKCategoryTypeIdentifier", with: "")
-
-            self.statusMessage = "Processing \(friendlyName)..."
-
-            do {
-                let samples = try await healthKit.fetchSamples(for: sampleType)
-                guard exportGeneration == generation, !Task.isCancelled else {
-                    return cancelIfOwned(generation: generation)
-                }
-                // Map off the main actor: HealthRecordMapper is a pure,
-                // `nonisolated` transform, so a full history won't stall the UI.
-                let mapped = await Task.detached(priority: .userInitiated) {
-                    samples.compactMap(HealthRecordMapper.record(from:))
-                }.value
-                allRecords.append(contentsOf: mapped)
-            } catch {
-                Self.logger.error("Failed to fetch \(friendlyName): \(error.localizedDescription)")
-                failedTypes.append(friendlyName)
-            }
-
-            self.exportProgress = Double(index + 1) / totalTypes
+        let types = healthKit.typesToRead.sorted { $0.identifier < $1.identifier }
+        let summary = await engine.sync(types: types) { [weak self] progress in
+            guard let self, self.exportGeneration == generation else { return }
+            self.exportProgress = progress.totalTypes == 0
+                ? 1.0
+                : Double(progress.completedTypes) / Double(progress.totalTypes)
+            self.statusMessage = "Syncing \(Self.friendlyName(progress.currentType))… "
+                + "\(progress.recordsSent) sent"
         }
 
-        guard exportGeneration == generation, !Task.isCancelled else {
+        guard exportGeneration == generation else { return nil }
+        if summary.cancelled {
             return cancelIfOwned(generation: generation)
         }
 
-        if !failedTypes.isEmpty {
-            guard exportGeneration == generation else { return nil }
-            self.isExporting = false
-            self.statusMessage = "Export aborted — failed to read: \(failedTypes.joined(separator: ", "))"
-            return nil
-        }
-
-        self.statusMessage = "Serializing to Protobuf format..."
-
-        // Assemble and serialize off the main actor — for a full export this is
-        // the largest single chunk of CPU work and would otherwise block the UI.
-        let records = allRecords
-        let userID = Bundle.main.bundleIdentifier ?? "unknown"
-
-        let binaryData: Data
-        do {
-            binaryData = try await Task.detached(priority: .userInitiated) {
-                var payload = Health_HealthExportPayload()
-                payload.userID = userID
-                payload.records = records
-                return try payload.serializedData()
-            }.value
-        } catch {
-            guard exportGeneration == generation else { return nil }
-            self.isExporting = false
-            self.statusMessage = "Protobuf serialization failed."
-            Self.logger.error("Serialization error: \(error.localizedDescription)")
-            return nil
-        }
-
-        self.statusMessage = "Streaming bytes to Home Lab..."
-
-        guard exportGeneration == generation, !Task.isCancelled else {
-            return cancelIfOwned(generation: generation)
-        }
-
-        do {
-            let serverReply = try await client.upload(binaryData)
-
-            guard exportGeneration == generation else { return nil }
-
-            self.statusMessage = "🚀 Success: \(serverReply)"
-            self.isExporting = false
-            return binaryData
-        } catch let clientError as ExportClientError {
-            guard exportGeneration == generation else { return nil }
-            self.isExporting = false
-            self.statusMessage = "❌ \(clientError.localizedDescription)"
-            return nil
-        } catch let urlError as URLError {
-            guard exportGeneration == generation else { return nil }
-            self.isExporting = false
-            if urlError.code == .cancelled || Task.isCancelled {
-                self.statusMessage = "Export cancelled."
-            } else {
-                self.statusMessage = "❌ Network error: \(urlError.localizedDescription)"
-                Self.logger.error("Network error (\(urlError.code.rawValue)): \(urlError.localizedDescription)")
-            }
-            return nil
-        } catch {
-            guard exportGeneration == generation else { return nil }
-            self.isExporting = false
-            self.statusMessage = "❌ Upload failed: \(error.localizedDescription)"
-            Self.logger.error("Upload error: \(error.localizedDescription)")
-            return nil
-        }
+        self.isExporting = false
+        self.exportProgress = 1.0
+        self.statusMessage = Self.message(for: summary)
+        return summary
     }
 
-    private func cancelIfOwned(generation: UInt64) -> Data? {
+    static func message(for summary: SyncSummary) -> String {
+        var counts: String
+        if summary.recordsSent == 0 && summary.deletionsSent == 0 {
+            counts = "no new changes"
+        } else {
+            counts = "\(summary.recordsSent) new"
+            if summary.deletionsSent > 0 {
+                counts += ", \(summary.deletionsSent) deleted"
+            }
+        }
+
+        if summary.failedTypes.isEmpty {
+            return summary.recordsSent == 0 && summary.deletionsSent == 0
+                ? "✅ Up to date — \(counts)."
+                : "✅ Synced \(counts)."
+        }
+        let failed = summary.failedTypes.map(friendlyName).joined(separator: ", ")
+        return "⚠️ Synced \(counts). Failed: \(failed). They'll retry next sync."
+    }
+
+    static func friendlyName(_ identifier: String) -> String {
+        identifier
+            .replacingOccurrences(of: "HKQuantityTypeIdentifier", with: "")
+            .replacingOccurrences(of: "HKCategoryTypeIdentifier", with: "")
+            .replacingOccurrences(of: "HKWorkoutTypeIdentifier", with: "Workouts")
+    }
+
+    private func cancelIfOwned(generation: UInt64) -> SyncSummary? {
         guard exportGeneration == generation else { return nil }
         self.isExporting = false
         self.exportProgress = 0.0
