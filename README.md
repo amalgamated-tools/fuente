@@ -45,7 +45,7 @@ Key files:
 
 ### Backend
 
-The Go server starts on port `8080` and exposes three routes:
+The Go server starts on port `8080` and exposes three routes. The two data routes require `Authorization: Bearer <FUENTE_API_TOKEN>`; the health check is public.
 
 - `GET  /api/health` — health check, returns `{"status":"ok"}`
 - `POST /api/v1/tracks/stream` — accepts a raw binary protobuf payload; inserts new records (deduped on UUID) and deletes any listed in `deleted_uuids`, in one transaction
@@ -106,8 +106,12 @@ Or directly from the `backend/` directory:
 
 ```bash
 cd backend
-go run ./cmd/server
+FUENTE_API_TOKEN=$(openssl rand -hex 32) go run ./cmd/server
 ```
+
+The server won't start without `FUENTE_API_TOKEN`. For local development you can set `FUENTE_AUTH_DISABLED=true` instead.
+
+In the iOS app, tap the gear icon and enter the server address (for example `http://192.168.1.10:8080`) and the same token. The token is stored in the device's Keychain.
 
 ### Test and build the backend
 
@@ -136,6 +140,8 @@ Copy `.env.sample` to `.env` and adjust as needed.
 | Variable | Default | Description |
 |---|---|---|
 | `PORT` | `8080` | HTTP listen port |
+| `FUENTE_API_TOKEN` | — | **Required.** Bearer token for the data routes, at least 16 characters. Generate with `openssl rand -hex 32`. |
+| `FUENTE_AUTH_DISABLED` | `false` | Set to `true` to run without a token (local development only) |
 | `DATABASE_URL` | — | PostgreSQL connection string (e.g. `postgres://user:password@host:5432/fuente?sslmode=disable`). Omit to use SQLite. |
 | `DATABASE_PATH` | auto | SQLite file path (default: `/data/fuente.db` if `/data` is writable; otherwise the OS cache dir or `$TMPDIR/fuente/fuente.db`; ignored when `DATABASE_URL` is set) |
 | `LOG_FORMAT` | `json` | `json` or `text` |
@@ -146,6 +152,9 @@ Copy `.env.sample` to `.env` and adjust as needed.
 ## Docker deployment
 
 ```bash
+# Both setups require a token (the Postgres file is an overlay on docker-compose.yml, which passes it through)
+export FUENTE_API_TOKEN=$(openssl rand -hex 32)
+
 # SQLite (data stored in the fuente-data Docker volume)
 docker compose up -d
 
