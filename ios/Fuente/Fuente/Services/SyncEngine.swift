@@ -1,0 +1,172 @@
+//
+//  SyncEngine.swift
+//  Fuente
+//
+//  Incremental export. For each sample type, asks HealthKit for everything
+//  added or deleted since the saved anchor, in batches, hands each batch to a
+//  destination, and saves the new anchor only after the destination accepts
+//  it. The first sync of a type is the full history; later syncs send only
+//  changes. Delivery is at-least-once: if the app dies between delivery and
+//  saving the anchor, that batch is sent again, so receivers dedupe on UUID.
+//
+
+import Foundation
+import HealthKit
+import OSLog
+
+struct SyncProgress: Equatable {
+    var completedTypes: Int
+    var totalTypes: Int
+    var currentType: String
+    var recordsSent: Int
+    var deletionsSent: Int
+}
+
+struct SyncSummary: Equatable {
+    var recordsSent = 0
+    var deletionsSent = 0
+    var failedTypes: [String] = []
+    // Distinct error messages behind failedTypes, so the UI can say why.
+    var failureReasons: [String] = []
+    var cancelled = false
+}
+
+final class SyncEngine {
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.fuente", category: "Sync")
+
+    // Changes requested from HealthKit per query. Bounds memory use and the
+    // size of each upload during the initial full-history sync.
+    static let defaultBatchSize = 2_000
+
+    let healthKit: any HealthKitServiceProtocol
+    let anchors: any AnchorStore
+    let destination: any SyncDestination
+    let batchSize: Int
+
+    init(
+        healthKit: any HealthKitServiceProtocol,
+        anchors: any AnchorStore,
+        destination: any SyncDestination,
+        batchSize: Int = SyncEngine.defaultBatchSize
+    ) {
+        precondition(batchSize > 0, "batchSize must be positive")
+        self.healthKit = healthKit
+        self.anchors = anchors
+        self.destination = destination
+        self.batchSize = batchSize
+    }
+
+    // Syncs every type in order. A failure in one type is recorded and the
+    // rest still sync, since each type has its own anchor. Cancellation stops
+    // at the next batch boundary; work already delivered stays saved.
+    func sync(
+        types: [HKSampleType],
+        onProgress: (SyncProgress) -> Void = { _ in }
+    ) async -> SyncSummary {
+        var summary = SyncSummary()
+        var progress = SyncProgress(
+            completedTypes: 0,
+            totalTypes: types.count,
+            currentType: "",
+            recordsSent: 0,
+            deletionsSent: 0
+        )
+
+        for type in types {
+            progress.currentType = type.identifier
+            onProgress(progress)
+
+            do {
+                try await syncType(type, summary: &summary) { records, deletions in
+                    progress.recordsSent += records
+                    progress.deletionsSent += deletions
+                    onProgress(progress)
+                }
+            } catch {
+                if error is CancellationError || Task.isCancelled {
+                    summary.cancelled = true
+                    return summary
+                }
+                Self.logger.error("Sync failed for \(type.identifier, privacy: .public): \(error.localizedDescription)")
+                summary.failedTypes.append(type.identifier)
+                let reason = error.localizedDescription
+                if !summary.failureReasons.contains(reason) {
+                    summary.failureReasons.append(reason)
+                }
+            }
+
+            progress.completedTypes += 1
+            onProgress(progress)
+        }
+
+        return summary
+    }
+
+    private func syncType(
+        _ type: HKSampleType,
+        summary: inout SyncSummary,
+        onBatchDelivered: (_ records: Int, _ deletions: Int) -> Void
+    ) async throws {
+        let identifier = type.identifier
+
+        while true {
+            try Task.checkCancellation()
+
+            let previousAnchor = anchors.anchor(for: identifier)
+            let changes = try await healthKit.fetchChanges(
+                for: type,
+                anchor: previousAnchor,
+                limit: batchSize
+            )
+            let fetched = changes.added.count + changes.deletedUUIDs.count
+
+            if fetched > 0 {
+                // Map off the main actor so a large batch doesn't stall the UI.
+                let added = changes.added
+                let records = await Task.detached(priority: .userInitiated) {
+                    added.compactMap(HealthRecordMapper.record(from:))
+                }.value
+                let deleted = changes.deletedUUIDs.map(\.uuidString)
+
+                try Task.checkCancellation()
+                // Deliver in an unstructured task so a cancel doesn't abort an
+                // upload already in flight. The sync stops at the next check
+                // instead, and ExportViewModel waits for this task to finish
+                // before starting another sync. Otherwise a cancelled insert
+                // could reach the server after a newer sync deleted the same
+                // sample, bringing it back.
+                let batch = SyncBatch(
+                    typeIdentifier: identifier,
+                    records: records,
+                    deletedUUIDs: deleted
+                )
+                let destination = self.destination
+                try await Task { try await destination.deliver(batch) }.value
+
+                summary.recordsSent += records.count
+                summary.deletionsSent += deleted.count
+                onBatchDelivered(records.count, deleted.count)
+            }
+
+            // Checked before the guard below, which can return early, so a
+            // cancel during the query is always reported as cancelled.
+            try Task.checkCancellation()
+
+            // HealthKit returns empty results, not an error, for types the
+            // user hasn't granted read access to. Saving an anchor from that
+            // first empty query could skip the type's history if access is
+            // granted later, so start tracking a type only once it has data.
+            guard previousAnchor != nil || fetched > 0 else { return }
+
+            // A cancelled sync must not save: the user may have reset anchors
+            // after cancelling, and this save would undo the reset. Nothing
+            // suspends between the check above and the save, so a reset on
+            // the main actor can't slip in between. If the batch was already
+            // delivered, it is resent next sync and deduped by UUID.
+            try anchors.save(changes.newAnchor, for: identifier)
+
+            // A short batch means HealthKit has nothing more after this anchor.
+            if fetched < batchSize { return }
+        }
+    }
+}

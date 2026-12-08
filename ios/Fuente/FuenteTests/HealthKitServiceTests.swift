@@ -14,17 +14,6 @@ import Testing
 
 struct HealthKitServiceTests {
 
-    // DEBUG builds cap samples for fast iteration; Release builds have no cap.
-    @Test func debugSampleLimitIsCapped() {
-        let service = HealthKitService()
-
-#if DEBUG
-        #expect(service.sampleLimit == 10)
-#else
-        #expect(service.sampleLimit == nil)
-#endif
-    }
-
     // The configured type lists should be non-empty and free of duplicates so
     // authorization and export request exactly one entry per data type.
     @Test func configuredTypeListsHaveNoDuplicates() {

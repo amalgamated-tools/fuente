@@ -2,8 +2,9 @@
 //  ExportViewModelTests.swift
 //  FuenteTests
 //
-//  Covers the UI-facing state of ExportViewModel that can be exercised
-//  without a live HealthKit store or a running backend.
+//  Covers the UI-facing state of ExportViewModel. Uses the HealthKit and
+//  destination fakes from SyncEngineTests, so no live HealthKit store or
+//  backend is needed.
 //
 
 import Foundation
@@ -11,40 +12,19 @@ import HealthKit
 import Testing
 @testable import Fuente
 
-// MARK: - Fakes
-
-private final class FakeHealthKitService: HealthKitServiceProtocol {
-    var typesToRead: Set<HKSampleType> = []
-    var samplesToReturn: [HKSample] = []
-    var fetchError: Error?
-
-    func requestAuthorization() async throws {}
-
-    func fetchSamples(for sampleType: HKSampleType) async throws -> [HKSample] {
-        if let error = fetchError { throw error }
-        return samplesToReturn
-    }
-}
-
-private struct FakeExportClient: ExportClientProtocol {
-    var reply: String = "accepted"
-    var error: Error?
-    var delay: Duration?
-
-    func upload(_ payload: Data) async throws -> String {
-        if let delay { try await Task.sleep(for: delay) }
-        if let error { throw error }
-        return reply
-    }
-}
-
-// MARK: - Tests
-
 @MainActor
 struct ExportViewModelTests {
 
+    private func makeViewModel(
+        healthKit: ScriptedHealthKit = ScriptedHealthKit(),
+        anchors: InMemoryAnchorStore = InMemoryAnchorStore(),
+        destination: RecordingDestination = RecordingDestination()
+    ) -> ExportViewModel {
+        ExportViewModel(healthKit: healthKit, anchors: anchors, destination: destination, batchSize: 10)
+    }
+
     @Test func initialPublishedStateIsIdle() {
-        let viewModel = ExportViewModel()
+        let viewModel = makeViewModel()
 
         #expect(viewModel.isAuthorized == false)
         #expect(viewModel.isExporting == false)
@@ -53,7 +33,7 @@ struct ExportViewModelTests {
     }
 
     @Test func cancelExportResetsState() {
-        let viewModel = ExportViewModel()
+        let viewModel = makeViewModel()
 
         viewModel.cancelExport()
 
@@ -62,48 +42,134 @@ struct ExportViewModelTests {
         #expect(viewModel.statusMessage == "Export cancelled.")
     }
 
-    @Test func successfulUploadSetsSuccessMessage() async {
-        let fakeHK = FakeHealthKitService()
-        let fakeClient = FakeExportClient(reply: "stored 42 records")
-        let viewModel = ExportViewModel(healthKit: fakeHK, client: fakeClient)
+    @Test func successfulSyncReportsCounts() async {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample()), .add(heartRateSample())], to: heartRateType)
+        let viewModel = makeViewModel(healthKit: hk)
 
-        let result = await viewModel.exportAllData(generation: 0)
+        let summary = await viewModel.sync(generation: 0)
 
-        #expect(result != nil)
-        #expect(viewModel.statusMessage == "🚀 Success: stored 42 records")
+        #expect(summary?.recordsSent == 2)
+        #expect(viewModel.statusMessage == "✅ Synced 2 new.")
         #expect(viewModel.isExporting == false)
+        #expect(viewModel.exportProgress == 1.0)
+    }
+
+    @Test func secondSyncReportsUpToDate() async {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        let viewModel = makeViewModel(healthKit: hk)
+
+        _ = await viewModel.sync(generation: 0)
+        _ = await viewModel.sync(generation: 0)
+
+        #expect(viewModel.statusMessage == "✅ Up to date — no new changes.")
+    }
+
+    @Test func resetSyncStateReExportsEverything() async {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        let destination = RecordingDestination()
+        let viewModel = makeViewModel(healthKit: hk, destination: destination)
+
+        _ = await viewModel.sync(generation: 0)
+        viewModel.resetSyncState()
+        let summary = await viewModel.sync(generation: 0)
+
+        #expect(summary?.recordsSent == 1)
+        #expect(destination.batches.count == 2)
     }
 
     @Test func staleGenerationDoesNotMutateState() async {
-        let fakeHK = FakeHealthKitService()
-        let fakeClient = FakeExportClient(reply: "ok")
-        let viewModel = ExportViewModel(healthKit: fakeHK, client: fakeClient)
+        let viewModel = makeViewModel()
 
         // Simulate a newer generation already in flight — bumps internal counter to 1
         viewModel.startExport()
 
-        // Call exportAllData with a stale generation (0, while current is 1)
-        let result = await viewModel.exportAllData(generation: 0)
+        // Call sync with a stale generation (0, while current is 1)
+        let result = await viewModel.sync(generation: 0)
 
         #expect(result == nil)
     }
 
-    @Test func cancellationAfterSuccessfulUploadStillReportsSuccess() async {
-        let fakeHK = FakeHealthKitService()
-        let fakeClient = FakeExportClient(reply: "committed")
-        let viewModel = ExportViewModel(healthKit: fakeHK, client: fakeClient)
+    @Test func messageSummarisesFailuresAndDeletions() {
+        let summary = SyncSummary(
+            recordsSent: 3,
+            deletionsSent: 1,
+            failedTypes: [HKQuantityTypeIdentifier.stepCount.rawValue]
+        )
 
-        // Run inside a task we cancel immediately after upload completes
-        let task = Task { @MainActor in
-            await viewModel.exportAllData(generation: 0)
+        #expect(ExportViewModel.message(for: summary)
+            == "⚠️ Synced 3 new, 1 deleted. Failed: StepCount. They'll retry next sync.")
+    }
+
+    @Test func messageIncludesFailureReasons() {
+        let summary = SyncSummary(
+            failedTypes: [HKQuantityTypeIdentifier.stepCount.rawValue],
+            failureReasons: [ServerDestinationError.deletionsNotAcknowledged.localizedDescription]
+        )
+
+        #expect(ExportViewModel.message(for: summary)
+            == "❌ Nothing synced. Failed: StepCount. Server didn't confirm deletions. "
+            + "Update the Fuente server and sync again. They'll retry next sync.")
+    }
+
+    // Cancel, then Sync: the new sync must not upload while the cancelled
+    // sync's upload is still in flight, or batches could arrive out of order.
+    @Test func syncAfterCancelWaitsForInFlightUpload() async throws {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        let destination = SlowDestination()
+        let viewModel = ExportViewModel(
+            healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination, batchSize: 10
+        )
+
+        viewModel.startExport()
+        try await waitUntil { destination.started == 1 }
+        viewModel.cancelExport()
+        viewModel.startExport()
+        try await waitUntil { destination.finished == 2 && !viewModel.isExporting }
+
+        // The cancelled sync saved no anchor, so the batch is sent twice,
+        // one upload after the other.
+        #expect(destination.maxConcurrent == 1)
+        #expect(viewModel.statusMessage == "✅ Synced 1 new.")
+    }
+
+    @Test func messageWhenEveryTypeFailedSaysNothingSynced() {
+        let summary = SyncSummary(failedTypes: [HKQuantityTypeIdentifier.stepCount.rawValue])
+
+        #expect(ExportViewModel.message(for: summary)
+            == "❌ Nothing synced. Failed: StepCount. They'll retry next sync.")
+    }
+}
+
+// Holds each upload open briefly and records how many overlap.
+@MainActor
+final class SlowDestination: SyncDestination {
+    private(set) var started = 0
+    private(set) var finished = 0
+    private(set) var maxConcurrent = 0
+    private var active = 0
+
+    func deliver(_ batch: SyncBatch) async throws {
+        started += 1
+        active += 1
+        maxConcurrent = max(maxConcurrent, active)
+        try await Task.sleep(for: .milliseconds(100))
+        active -= 1
+        finished += 1
+    }
+}
+
+@MainActor
+func waitUntil(timeout: Duration = .seconds(5), _ condition: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + timeout
+    while !condition() {
+        guard ContinuousClock.now < deadline else {
+            Issue.record("Timed out waiting for condition")
+            return
         }
-
-        let result = await task.value
-
-        // Even if the task gets cancelled during/after upload, success is reported
-        // because the generation guard (not cancellation) gates post-upload state.
-        #expect(result != nil)
-        #expect(viewModel.statusMessage == "🚀 Success: committed")
-        #expect(viewModel.isExporting == false)
+        try await Task.sleep(for: .milliseconds(10))
     }
 }

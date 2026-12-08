@@ -250,6 +250,10 @@ nonisolated struct Health_HealthExportPayload: Sendable {
 
   var records: [Health_HealthRecord] = []
 
+  /// UUIDs of samples deleted from HealthKit since the last sync. Receivers
+  /// should remove any stored record with a matching uuid.
+  var deletedUuids: [String] = []
+
   var unknownFields = SwiftProtobuf.UnknownStorage()
 
   init() {}
@@ -622,7 +626,7 @@ nonisolated extension Health_WorkoutEvent: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Health_HealthExportPayload: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".HealthExportPayload"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}user_id\0\u{1}records\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}user_id\0\u{1}records\0\u{3}deleted_uuids\0")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -632,6 +636,7 @@ nonisolated extension Health_HealthExportPayload: SwiftProtobuf.Message, SwiftPr
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.userID) }()
       case 2: try { try decoder.decodeRepeatedMessageField(value: &self.records) }()
+      case 3: try { try decoder.decodeRepeatedStringField(value: &self.deletedUuids) }()
       default: break
       }
     }
@@ -644,12 +649,16 @@ nonisolated extension Health_HealthExportPayload: SwiftProtobuf.Message, SwiftPr
     if !self.records.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.records, fieldNumber: 2)
     }
+    if !self.deletedUuids.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.deletedUuids, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   static func ==(lhs: Health_HealthExportPayload, rhs: Health_HealthExportPayload) -> Bool {
     if lhs.userID != rhs.userID {return false}
     if lhs.records != rhs.records {return false}
+    if lhs.deletedUuids != rhs.deletedUuids {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

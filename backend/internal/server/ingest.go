@@ -61,7 +61,11 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 	}
 
 	records := payload.GetRecords()
-	slog.InfoContext(ctx, "✅ Parsed payload", slog.Int("records_total", len(records)))
+	deletedUUIDs := payload.GetDeletedUuids()
+	slog.InfoContext(ctx, "✅ Parsed payload",
+		slog.Int("records_total", len(records)),
+		slog.Int("deleted_total", len(deletedUUIDs)),
+	)
 
 	if slog.Default().Enabled(ctx, slog.LevelDebug) {
 		for i, record := range records {
@@ -75,7 +79,7 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	result, err := h.store.InsertRecords(ctx, records)
+	result, err := h.store.ApplyChanges(ctx, records, deletedUUIDs)
 	if err != nil {
 		slog.ErrorContext(ctx, "❌ Failed to persist records", slog.Any("error", err))
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
@@ -87,6 +91,7 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 	if err := json.NewEncoder(w).Encode(map[string]int{
 		"inserted": result.Inserted,
 		"skipped":  result.Skipped,
+		"deleted":  result.Deleted,
 	}); err != nil {
 		slog.ErrorContext(ctx, "❌ Failed to write response", slog.Any("error", err))
 	}
