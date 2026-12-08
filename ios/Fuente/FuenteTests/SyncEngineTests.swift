@@ -18,6 +18,8 @@ import Testing
 // A per-type change log. Anchors are offsets into the log, so a query from
 // an anchor returns only what was appended after it — like HealthKit.
 final class ScriptedHealthKit: HealthKitServiceProtocol {
+    // Runs inside each query, on the calling task.
+    var duringFetch: () -> Void = {}
     enum Change {
         case add(HKSample)
         case delete(UUID)
@@ -39,6 +41,7 @@ final class ScriptedHealthKit: HealthKitServiceProtocol {
 
     func fetchChanges(for sampleType: HKSampleType, anchor: HKQueryAnchor?, limit: Int) async throws -> SampleChanges {
         queryCount += 1
+        duringFetch()
         if failingTypes.contains(sampleType.identifier) {
             throw HealthKitServiceError.queryFailed(type: sampleType.identifier, underlying: CocoaError(.featureUnsupported))
         }
@@ -74,8 +77,10 @@ final class RecordingDestination: SyncDestination {
     private(set) var batches: [SyncBatch] = []
     // Batches for these types throw instead of being accepted.
     var rejectingTypes: Set<String> = []
-    // Runs after a batch is accepted, inside the syncing task.
+    // Runs after a batch is accepted.
     var afterAccept: () -> Void = {}
+    // Whether delivery saw a cancellation, recorded after afterAccept runs.
+    var deliveriesSawCancellation: [Bool] = []
 
     func deliver(_ batch: SyncBatch) async throws {
         if rejectingTypes.contains(batch.typeIdentifier) {
@@ -83,6 +88,7 @@ final class RecordingDestination: SyncDestination {
         }
         batches.append(batch)
         afterAccept()
+        deliveriesSawCancellation.append(Task.isCancelled)
     }
 
     var allRecordUUIDs: [String] { batches.flatMap { $0.records.map(\.uuid) } }
@@ -238,16 +244,39 @@ struct SyncEngineTests {
         hk.append([.add(heartRateSample())], to: heartRateType)
         let anchors = InMemoryAnchorStore()
         let destination = RecordingDestination()
-        destination.afterAccept = { withUnsafeCurrentTask { $0?.cancel() } }
         let engine = SyncEngine(healthKit: hk, anchors: anchors, destination: destination, batchSize: 10)
+        var syncTask: Task<SyncSummary, Never>?
+        destination.afterAccept = { syncTask?.cancel() }
 
+        syncTask = Task { @MainActor in
+            await engine.sync(types: [heartRateType])
+        }
+        let summary = await syncTask!.value
+
+        #expect(summary.cancelled)
+        #expect(destination.batches.count == 1)
+        // The in-flight upload itself was not cancelled.
+        #expect(destination.deliveriesSawCancellation == [false])
+        #expect(anchors.anchors[heartRateType.identifier] == nil)
+    }
+
+    // Cancel during a type's first, empty query must still be reported,
+    // even though that path returns without saving an anchor.
+    @Test func cancellationDuringEmptyFirstQueryIsReported() async {
+        let hk = ScriptedHealthKit()
+        hk.duringFetch = { withUnsafeCurrentTask { $0?.cancel() } }
+        let anchors = InMemoryAnchorStore()
+        let engine = SyncEngine(
+            healthKit: hk, anchors: anchors,
+            destination: RecordingDestination(), batchSize: 10
+        )
         let summary = await Task { @MainActor in
             await engine.sync(types: [heartRateType])
         }.value
 
+        #expect(hk.queryCount == 1)
         #expect(summary.cancelled)
-        #expect(destination.batches.count == 1)
-        #expect(anchors.anchors[heartRateType.identifier] == nil)
+        #expect(anchors.anchors.isEmpty)
     }
 
     // HealthKit answers read-denied types with empty results, so a first
@@ -334,10 +363,29 @@ struct ServerDestinationTests {
 
     final class CapturingClient: ExportClientProtocol {
         var payloads: [Data] = []
+        var reply = #"{"inserted":1,"skipped":0,"deleted":0}"#
         func upload(_ payload: Data) async throws -> String {
             payloads.append(payload)
-            return "ok"
+            return reply
         }
+    }
+
+    // Older servers reply with plain text and ignore deleted_uuids.
+    @Test func rejectsDeletionsWhenServerDoesNotAcknowledgeThem() async {
+        let client = CapturingClient()
+        client.reply = "Payload ingested successfully"
+        let destination = ServerDestination(client: client, userID: "tester")
+
+        await #expect(throws: ServerDestinationError.deletionsNotAcknowledged) {
+            try await destination.deliver(SyncBatch(
+                typeIdentifier: heartRateType.identifier, records: [], deletedUUIDs: ["gone-1"]
+            ))
+        }
+        // Batches without deletions don't need the acknowledgement.
+        try? await destination.deliver(SyncBatch(
+            typeIdentifier: heartRateType.identifier, records: [Health_HealthRecord()], deletedUUIDs: []
+        ))
+        #expect(client.payloads.count == 2)
     }
 
     @Test func deliversRecordsAndDeletionsAsOnePayload() async throws {

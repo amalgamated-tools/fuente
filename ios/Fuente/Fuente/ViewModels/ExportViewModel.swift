@@ -82,12 +82,16 @@ final class ExportViewModel: ObservableObject {
     }
     #endif
 
-    // Kicks off a sync, retaining the Task so it can be cancelled.
+    // Kicks off a sync, retaining the Task so it can be cancelled. A
+    // cancelled sync may still be finishing an upload; the new sync waits for
+    // it so the server applies batches in order.
     func startExport() {
-        exportTask?.cancel()
+        let previous = exportTask
+        previous?.cancel()
         exportGeneration &+= 1
         let generation = exportGeneration
         exportTask = Task { [weak self] in
+            await previous?.value
             _ = await self?.sync(generation: generation)
             if self?.exportGeneration == generation {
                 self?.exportTask = nil
@@ -178,6 +182,9 @@ final class ExportViewModel: ObservableObject {
                 : "✅ Synced \(counts)."
         }
         let failed = summary.failedTypes.map(friendlyName).joined(separator: ", ")
+        if summary.recordsSent == 0 && summary.deletionsSent == 0 {
+            return "❌ Nothing synced. Failed: \(failed). They'll retry next sync."
+        }
         return "⚠️ Synced \(counts). Failed: \(failed). They'll retry next sync."
     }
 

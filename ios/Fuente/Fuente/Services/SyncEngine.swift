@@ -123,16 +123,28 @@ final class SyncEngine {
                 let deleted = changes.deletedUUIDs.map(\.uuidString)
 
                 try Task.checkCancellation()
-                try await destination.deliver(SyncBatch(
+                // Deliver in an unstructured task so a cancel doesn't abort an
+                // upload already in flight. The sync stops at the next check
+                // instead, and ExportViewModel waits for this task to finish
+                // before starting another sync. Otherwise a cancelled insert
+                // could reach the server after a newer sync deleted the same
+                // sample, bringing it back.
+                let batch = SyncBatch(
                     typeIdentifier: identifier,
                     records: records,
                     deletedUUIDs: deleted
-                ))
+                )
+                let destination = self.destination
+                try await Task { try await destination.deliver(batch) }.value
 
                 summary.recordsSent += records.count
                 summary.deletionsSent += deleted.count
                 onBatchDelivered(records.count, deleted.count)
             }
+
+            // Checked before the guard below, which can return early, so a
+            // cancel during the query is always reported as cancelled.
+            try Task.checkCancellation()
 
             // HealthKit returns empty results, not an error, for types the
             // user hasn't granted read access to. Saving an anchor from that
@@ -142,10 +154,9 @@ final class SyncEngine {
 
             // A cancelled sync must not save: the user may have reset anchors
             // after cancelling, and this save would undo the reset. Nothing
-            // suspends between this check and the save, so a reset on the
-            // main actor can't slip in between. If the batch was already
+            // suspends between the check above and the save, so a reset on
+            // the main actor can't slip in between. If the batch was already
             // delivered, it is resent next sync and deduped by UUID.
-            try Task.checkCancellation()
             try anchors.save(changes.newAnchor, for: identifier)
 
             // A short batch means HealthKit has nothing more after this anchor.

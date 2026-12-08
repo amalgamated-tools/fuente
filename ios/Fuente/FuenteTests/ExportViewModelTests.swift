@@ -102,4 +102,11 @@ struct ExportViewModelTests {
         #expect(ExportViewModel.message(for: summary)
             == "⚠️ Synced 3 new, 1 deleted. Failed: StepCount. They'll retry next sync.")
     }
+
+    @Test func messageWhenEveryTypeFailedSaysNothingSynced() {
+        let summary = SyncSummary(failedTypes: [HKQuantityTypeIdentifier.stepCount.rawValue])
+
+        #expect(ExportViewModel.message(for: summary)
+            == "❌ Nothing synced. Failed: StepCount. They'll retry next sync.")
+    }
 }
