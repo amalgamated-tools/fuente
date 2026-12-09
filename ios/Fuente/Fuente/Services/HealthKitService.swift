@@ -29,8 +29,8 @@ protocol HealthKitServiceProtocol {
     // Returns at most `limit` changes after `anchor` (nil = from the start).
     func fetchChanges(for sampleType: HKSampleType, anchor: HKQueryAnchor?, limit: Int) async throws -> SampleChanges
     // The current profile snapshot, or nil if nothing is set or shared.
-    // Nil when nothing is set or shared. Throws if HealthKit can't be read
-    // (e.g. the phone is locked), so a partial profile is never exported.
+    // Throws if HealthKit can't be read (e.g. the phone is locked), so a
+    // partial profile is never exported.
     func fetchProfile() async throws -> Health_HealthRecord?
 }
 

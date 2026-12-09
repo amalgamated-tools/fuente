@@ -128,7 +128,7 @@ final class SyncEngine {
         } catch {
             if error is CancellationError || Task.isCancelled {
                 summary.cancelled = true
-            } else if isDeviceLocked() {
+            } else if Self.isLockError(error) || isDeviceLocked() {
                 summary.pausedForLock = true
             } else {
                 Self.logger.error("Profile sync failed: \(error.localizedDescription)")
@@ -145,9 +145,11 @@ final class SyncEngine {
 
     // Sends the profile snapshot when it differs from the last one sent.
     // There's no history to export: a removed value just drops out of the
-    // next snapshot. If every value is removed after a profile was exported,
-    // the exported one is deleted. An empty snapshot is saved for that, so
-    // the deletion is sent once.
+    // next snapshot. When there's no profile and the last thing sent wasn't
+    // a deletion (including after a reset or destination switch, when
+    // nothing is saved), a deletion is sent so no stale profile remains.
+    // Deleting a missing profile is harmless. An empty snapshot is saved
+    // afterwards, so the deletion is sent once.
     private func syncProfile(summary: inout SyncSummary) async throws {
         try Task.checkCancellation()
         let record = try await healthKit.fetchProfile()
@@ -157,13 +159,12 @@ final class SyncEngine {
         let snapshot: Data
         if let record {
             snapshot = try record.detail.profile.serializedBytes()
-            guard previous != snapshot else { return }
             batch = SyncBatch(typeIdentifier: key, records: [record], deletedUUIDs: [])
         } else {
             snapshot = Data()
-            guard let previous, !previous.isEmpty else { return }
             batch = SyncBatch(typeIdentifier: key, records: [], deletedUUIDs: [HealthRecordDetail.profileUUID])
         }
+        guard previous != snapshot else { return }
 
         try Task.checkCancellation()
         let destination = self.destination
@@ -171,7 +172,11 @@ final class SyncEngine {
         try Task.checkCancellation()
         try anchors.saveSnapshot(snapshot, for: key)
         summary.recordsSent += batch.records.count
-        summary.deletionsSent += batch.deletedUUIDs.count
+        // A just-in-case deletion (nothing saved) isn't counted: there may
+        // have been nothing to delete, and "1 deleted" would mislead.
+        if previous != nil {
+            summary.deletionsSent += batch.deletedUUIDs.count
+        }
     }
 
     // HealthKit's error for a query made while the device is locked.

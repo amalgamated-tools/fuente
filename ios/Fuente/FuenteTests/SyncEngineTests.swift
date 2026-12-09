@@ -90,6 +90,10 @@ final class InMemoryAnchorStore: AnchorStore {
 
 final class RecordingDestination: SyncDestination {
     private(set) var batches: [SyncBatch] = []
+    // Batches for HealthKit types, without the profile snapshot.
+    var sampleBatches: [SyncBatch] {
+        batches.filter { $0.typeIdentifier != HealthRecordDetail.profileType }
+    }
     // Thrown from prepare(), before any HealthKit work.
     var prepareError: Error?
     func prepare() throws {
@@ -148,7 +152,7 @@ struct SyncEngineTests {
 
         let summary = await engine.sync(types: [heartRateType])
 
-        #expect(destination.batches.map(\.records.count) == [2, 2, 1])
+        #expect(destination.sampleBatches.map(\.records.count) == [2, 2, 1])
         #expect(destination.allRecordUUIDs == samples.map(\.uuid.uuidString))
         #expect(summary == SyncSummary(recordsSent: 5))
     }
@@ -197,7 +201,7 @@ struct SyncEngineTests {
 
         let summary = await engine.sync(types: [heartRateType])
 
-        #expect(destination.batches.map(\.records.count) == [2, 2])
+        #expect(destination.sampleBatches.map(\.records.count) == [2, 2])
         #expect(hk.queryCount == 3)
         #expect(summary.recordsSent == 4)
     }
@@ -562,14 +566,50 @@ struct SyncEngineProfileTests {
         #expect(retried.recordsSent == 1)
     }
 
-    @Test func noProfileSendsNothing() async {
+    // With nothing saved, a missing profile sends one idempotent deletion,
+    // in case the destination holds a profile from before a reset.
+    @Test func noProfileSendsOneDeletion() async {
         let destination = RecordingDestination()
         let engine = SyncEngine(healthKit: ScriptedHealthKit(), anchors: InMemoryAnchorStore(), destination: destination)
 
+        let first = await engine.sync(types: [])
+        let second = await engine.sync(types: [])
+
+        // Not counted: there may have been nothing to delete.
+        #expect(first == SyncSummary())
+        #expect(second == SyncSummary())
+        #expect(destination.batches.count == 1)
+        #expect(destination.batches.first?.deletedUUIDs == [HealthRecordDetail.profileUUID])
+    }
+
+    // A reset clears the saved snapshot. If the profile was emptied in the
+    // meantime, the copy at the destination is still deleted.
+    @Test func emptiedProfileIsDeletedAfterReset() async throws {
+        let hk = ScriptedHealthKit()
+        hk.profile = profileRecord(bloodType: 1)
+        let anchors = InMemoryAnchorStore()
+        let destination = RecordingDestination()
+        let engine = SyncEngine(healthKit: hk, anchors: anchors, destination: destination)
+        _ = await engine.sync(types: [])
+
+        try anchors.reset()
+        hk.profile = nil
+        _ = await engine.sync(types: [])
+
+        #expect(destination.batches.last?.deletedUUIDs == [HealthRecordDetail.profileUUID])
+    }
+
+    // HealthKit's lock error pauses the sync even when the lock check
+    // hasn't caught up yet.
+    @Test func profileLockErrorPausesWithoutLockSignal() async {
+        let hk = ScriptedHealthKit()
+        hk.profileError = NSError(domain: HKErrorDomain, code: HKError.Code.errorDatabaseInaccessible.rawValue)
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: RecordingDestination(), isDeviceLocked: { false })
+
         let summary = await engine.sync(types: [])
 
-        #expect(summary == SyncSummary())
-        #expect(destination.batches.isEmpty)
+        #expect(summary.pausedForLock)
+        #expect(summary.failedTypes.isEmpty)
     }
 
     // Removing every value deletes the exported profile, once.

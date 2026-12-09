@@ -91,7 +91,7 @@ nonisolated struct FolderExportWriter {
             for month in byMonth.keys.sorted() {
                 var lines = Data()
                 for record in byMonth[month]! {
-                    let exported = ExportedRecord(record, typeName: typeName, formatters: &formatters)
+                    let exported = try ExportedRecord(record, typeName: typeName, formatters: &formatters)
                     lines.append(try encoder.encode(exported))
                     lines.append(0x0A)
                 }
@@ -367,7 +367,7 @@ private nonisolated struct ExportedRecord: Encodable {
     let workout: Workout?
     let detail: JSONValue?
 
-    init(_ record: Health_HealthRecord, typeName: String, formatters: inout DateFormatters) {
+    init(_ record: Health_HealthRecord, typeName: String, formatters: inout DateFormatters) throws {
         let zone = formatters.zone(for: record)
         let startDate = FolderExportWriter.startDate(of: record)
         let endDate = record.hasEndDate ? record.endDate.date : record.timestamp.date
@@ -433,7 +433,8 @@ private nonisolated struct ExportedRecord: Encodable {
             workout = nil
         }
 
-        detail = record.hasDetail ? try? JSONValue(message: record.detail) : nil
+        // Throws rather than writing the record without its detail.
+        detail = record.hasDetail ? try JSONValue(message: record.detail) : nil
     }
 }
 
