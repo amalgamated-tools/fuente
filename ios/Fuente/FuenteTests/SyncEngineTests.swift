@@ -27,6 +27,7 @@ final class ScriptedHealthKit: HealthKitServiceProtocol {
 
     var typesToRead: Set<HKSampleType> = []
     var profile: Health_HealthRecord?
+    var profileError: Error?
     private(set) var limitsRequested: [Int] = []
     private(set) var log: [String: [Change]] = [:]
     var failingTypes: Set<String> = []
@@ -43,7 +44,10 @@ final class ScriptedHealthKit: HealthKitServiceProtocol {
 
     func requestAuthorization() async throws {}
 
-    func fetchProfile() async -> Health_HealthRecord? { profile }
+    func fetchProfile() async throws -> Health_HealthRecord? {
+        if let profileError { throw profileError }
+        return profile
+    }
 
     func fetchChanges(for sampleType: HKSampleType, anchor: HKQueryAnchor?, limit: Int) async throws -> SampleChanges {
         queryCount += 1
@@ -462,6 +466,25 @@ struct ServerDestinationTests {
         #expect(client.payloads.count == 2)
     }
 
+    // Servers from before record detail existed drop it silently.
+    @Test func rejectsDetailWhenServerDoesNotAcknowledgeIt() async throws {
+        let client = CapturingClient()
+        let destination = ServerDestination(client: client, userID: "tester")
+        let batch = SyncBatch(typeIdentifier: HealthRecordDetail.profileType, records: [profileRecord(bloodType: 1)], deletedUUIDs: [])
+
+        await #expect(throws: ServerDestinationError.detailNotAcknowledged) {
+            try await destination.deliver(batch)
+        }
+        client.reply = #"{"inserted":1,"skipped":0,"deleted":0,"detail_version":1}"#
+        try await destination.deliver(batch)
+        // Records without detail don't need the acknowledgement.
+        client.reply = #"{"inserted":1,"skipped":0,"deleted":0}"#
+        try await destination.deliver(SyncBatch(
+            typeIdentifier: heartRateType.identifier, records: [Health_HealthRecord()], deletedUUIDs: []
+        ))
+        #expect(client.payloads.count == 3)
+    }
+
     @Test func deliversRecordsAndDeletionsAsOnePayload() async throws {
         let client = CapturingClient()
         let destination = ServerDestination(client: client, userID: "tester")
@@ -547,6 +570,60 @@ struct SyncEngineProfileTests {
 
         #expect(summary == SyncSummary())
         #expect(destination.batches.isEmpty)
+    }
+
+    // Removing every value deletes the exported profile, once.
+    @Test func emptiedProfileIsDeletedOnce() async {
+        let hk = ScriptedHealthKit()
+        hk.profile = profileRecord(bloodType: 1)
+        let destination = RecordingDestination()
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination)
+
+        _ = await engine.sync(types: [])
+        hk.profile = nil
+        let emptied = await engine.sync(types: [])
+        let after = await engine.sync(types: [])
+        hk.profile = profileRecord(bloodType: 8)
+        let refilled = await engine.sync(types: [])
+
+        #expect(emptied.deletionsSent == 1)
+        #expect(after == SyncSummary())
+        #expect(refilled.recordsSent == 1)
+        #expect(destination.batches.count == 3)
+        #expect(destination.batches[1].records.isEmpty)
+        #expect(destination.batches[1].deletedUUIDs == [HealthRecordDetail.profileUUID])
+    }
+
+    // A lock while reading the profile pauses the sync and keeps the
+    // saved snapshot, so a partial profile never replaces it.
+    @Test func profileReadErrorKeepsTheSavedSnapshot() async {
+        let hk = ScriptedHealthKit()
+        hk.profile = profileRecord(bloodType: 1)
+        let anchors = InMemoryAnchorStore()
+        let destination = RecordingDestination()
+        let engine = SyncEngine(healthKit: hk, anchors: anchors, destination: destination)
+        _ = await engine.sync(types: [])
+        let saved = anchors.snapshot(for: HealthRecordDetail.profileType)
+
+        hk.profileError = NSError(domain: HKErrorDomain, code: HKError.Code.errorDatabaseInaccessible.rawValue)
+        let locked = SyncEngine(healthKit: hk, anchors: anchors, destination: destination, isDeviceLocked: { true })
+        let summary = await locked.sync(types: [])
+
+        #expect(summary.pausedForLock)
+        #expect(summary.failedTypes.isEmpty)
+        #expect(destination.batches.count == 1)
+        #expect(anchors.snapshot(for: HealthRecordDetail.profileType) == saved)
+    }
+
+    @Test func missingCharacteristicsAreSkippedButOtherErrorsThrow() throws {
+        func hkError(_ code: HKError.Code) -> NSError { NSError(domain: HKErrorDomain, code: code.rawValue) }
+        #expect(try HealthKitService.characteristic { () -> Int in throw hkError(.errorAuthorizationDenied) } == nil)
+        #expect(try HealthKitService.characteristic { () -> Int in throw hkError(.errorAuthorizationNotDetermined) } == nil)
+        #expect(try HealthKitService.characteristic { () -> Int in throw hkError(.errorNoData) } == nil)
+        #expect(try HealthKitService.characteristic { 7 } == 7)
+        #expect(throws: NSError.self) {
+            try HealthKitService.characteristic { () -> Int in throw hkError(.errorDatabaseInaccessible) }
+        }
     }
 
     @Test func electrocardiogramsUseSmallBatches() async {

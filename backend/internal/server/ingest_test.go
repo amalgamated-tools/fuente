@@ -372,3 +372,55 @@ func TestStreamHealthData_ReplacesProfile(t *testing.T) {
 		t.Fatalf("expected the newer profile, got %s", detail)
 	}
 }
+
+// A server from before detail existed stored samples without it. Once
+// upgraded, the replayed sample fills the detail in, but a duplicate never
+// overwrites detail that's already stored.
+func TestStreamHealthData_ReplayFillsMissingDetail(t *testing.T) {
+	h, sqlDB := setupTestHandlerWithDB(t)
+
+	bp := func(systolic float64) *pb.HealthExportPayload {
+		return &pb.HealthExportPayload{Records: []*pb.HealthRecord{{
+			Uuid: "bp-1", Type: "HKCorrelationTypeIdentifierBloodPressure",
+			Detail: &pb.RecordDetail{Kind: &pb.RecordDetail_BloodPressure{
+				BloodPressure: &pb.BloodPressure{SystolicMmhg: systolic, DiastolicMmhg: 80},
+			}},
+		}}}
+	}
+	postPayload(t, h, &pb.HealthExportPayload{Records: []*pb.HealthRecord{{
+		Uuid: "bp-1", Type: "HKCorrelationTypeIdentifierBloodPressure",
+	}}})
+
+	resp := postPayload(t, h, bp(120))
+	if resp["detail_version"] != DetailVersion {
+		t.Fatalf("expected detail_version %d in reply, got %v", DetailVersion, resp)
+	}
+	resp = postPayload(t, h, bp(999))
+	if resp["skipped"] != 1 || resp["inserted"] != 0 {
+		t.Fatalf("expected the duplicate to be skipped, got %v", resp)
+	}
+
+	if got := countRows(t, sqlDB, "health_records"); got != 1 {
+		t.Fatalf("expected one row, got %d", got)
+	}
+	var detail string
+	if err := sqlDB.QueryRow("SELECT detail FROM health_records WHERE uuid = 'bp-1'").Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(detail, "120") || strings.Contains(detail, "999") {
+		t.Fatalf("expected the first detail to be kept, got %s", detail)
+	}
+}
+
+// Removing every profile field deletes the stored snapshot.
+func TestStreamHealthData_DeletesProfile(t *testing.T) {
+	h, sqlDB := setupTestHandlerWithDB(t)
+	postPayload(t, h, &pb.HealthExportPayload{Records: []*pb.HealthRecord{{
+		Uuid: "profile", Type: "FuenteProfile",
+		Detail: &pb.RecordDetail{Kind: &pb.RecordDetail_Profile{Profile: &pb.Profile{BloodType: "aPositive"}}},
+	}}})
+	postPayload(t, h, &pb.HealthExportPayload{DeletedUuids: []string{"profile"}})
+	if got := countRows(t, sqlDB, "health_records"); got != 0 {
+		t.Fatalf("expected the profile row to be deleted, got %d rows", got)
+	}
+}

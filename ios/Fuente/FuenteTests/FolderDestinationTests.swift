@@ -240,6 +240,20 @@ struct FolderExportWriterTests {
         #expect((manifest["types"] as? [String])?.contains(HealthRecordDetail.profileType) != true)
     }
 
+    @Test func profileDeletionRemovesTheSnapshotFile() throws {
+        let writer = try makeWriter()
+        let profileURL = writer.baseURL.appending(path: FolderExportWriter.profileFileName)
+        let profile = try #require(HealthRecordDetail.profileRecord(.init(bloodType: HKBloodType.aPositive.rawValue), now: Date()))
+        try writer.write(SyncBatch(typeIdentifier: HealthRecordDetail.profileType, records: [profile], deletedUUIDs: []))
+        #expect(FileManager.default.fileExists(atPath: profileURL.path()))
+
+        let deletion = SyncBatch(typeIdentifier: HealthRecordDetail.profileType, records: [], deletedUUIDs: [HealthRecordDetail.profileUUID])
+        try writer.write(deletion)
+        #expect(!FileManager.default.fileExists(atPath: profileURL.path()))
+        // Deleting again, with no file, is fine.
+        try writer.write(deletion)
+    }
+
     @Test func typeNamesDropHealthKitPrefixes() {
         #expect(FolderExportWriter.typeName(for: HKQuantityTypeIdentifier.heartRate.rawValue) == "HeartRate")
         #expect(FolderExportWriter.typeName(for: HKCategoryTypeIdentifier.sleepAnalysis.rawValue) == "SleepAnalysis")

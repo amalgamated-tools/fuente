@@ -30,9 +30,15 @@ extension SyncDestination {
 
 enum ServerDestinationError: LocalizedError, Equatable {
     case deletionsNotAcknowledged
+    case detailNotAcknowledged
 
     var errorDescription: String? {
-        "Server didn't confirm deletions. Update the Fuente server and sync again."
+        switch self {
+        case .deletionsNotAcknowledged:
+            return "Server didn't confirm deletions. Update the Fuente server and sync again."
+        case .detailNotAcknowledged:
+            return "Server can't store this data yet. Update the Fuente server and sync again."
+        }
     }
 }
 
@@ -59,6 +65,22 @@ struct ServerDestination: SyncDestination {
         if !batch.deletedUUIDs.isEmpty, !Self.acknowledgesDeletions(reply) {
             throw ServerDestinationError.deletionsNotAcknowledged
         }
+        // Servers from before record detail existed store the record but
+        // drop its detail. Don't advance past it until the server can keep
+        // it; an upgraded server fills the detail in when the batch is
+        // resent.
+        if batch.records.contains(where: \.hasDetail), !Self.acknowledgesDetail(reply) {
+            throw ServerDestinationError.detailNotAcknowledged
+        }
+    }
+
+    static func acknowledgesDetail(_ reply: String) -> Bool {
+        struct Reply: Decodable {
+            let detailVersion: Int
+            enum CodingKeys: String, CodingKey { case detailVersion = "detail_version" }
+        }
+        guard let reply = try? JSONDecoder().decode(Reply.self, from: Data(reply.utf8)) else { return false }
+        return reply.detailVersion >= 1
     }
 
     static func acknowledgesDeletions(_ reply: String) -> Bool {

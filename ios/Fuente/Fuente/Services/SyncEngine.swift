@@ -144,22 +144,34 @@ final class SyncEngine {
     }
 
     // Sends the profile snapshot when it differs from the last one sent.
-    // There's no history to export, and a removed value just drops out of
-    // the next snapshot, so nothing is ever deleted.
+    // There's no history to export: a removed value just drops out of the
+    // next snapshot. If every value is removed after a profile was exported,
+    // the exported one is deleted. An empty snapshot is saved for that, so
+    // the deletion is sent once.
     private func syncProfile(summary: inout SyncSummary) async throws {
         try Task.checkCancellation()
-        guard let record = await healthKit.fetchProfile() else { return }
+        let record = try await healthKit.fetchProfile()
         let key = HealthRecordDetail.profileType
-        let snapshot: Data = try record.detail.profile.serializedBytes()
-        guard anchors.snapshot(for: key) != snapshot else { return }
+        let previous = anchors.snapshot(for: key)
+        let batch: SyncBatch
+        let snapshot: Data
+        if let record {
+            snapshot = try record.detail.profile.serializedBytes()
+            guard previous != snapshot else { return }
+            batch = SyncBatch(typeIdentifier: key, records: [record], deletedUUIDs: [])
+        } else {
+            snapshot = Data()
+            guard let previous, !previous.isEmpty else { return }
+            batch = SyncBatch(typeIdentifier: key, records: [], deletedUUIDs: [HealthRecordDetail.profileUUID])
+        }
 
         try Task.checkCancellation()
-        let batch = SyncBatch(typeIdentifier: key, records: [record], deletedUUIDs: [])
         let destination = self.destination
         try await Task { try await destination.deliver(batch) }.value
         try Task.checkCancellation()
         try anchors.saveSnapshot(snapshot, for: key)
-        summary.recordsSent += 1
+        summary.recordsSent += batch.records.count
+        summary.deletionsSent += batch.deletedUUIDs.count
     }
 
     // HealthKit's error for a query made while the device is locked.

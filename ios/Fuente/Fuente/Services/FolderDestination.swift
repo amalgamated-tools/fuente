@@ -75,7 +75,11 @@ nonisolated struct FolderExportWriter {
         var formatters = DateFormatters(fallback: timeZone)
 
         if batch.typeIdentifier == HealthRecordDetail.profileType {
-            try writeProfile(batch.records.last, encoder: encoder, formatters: &formatters)
+            if let record = batch.records.last {
+                try writeProfile(record, encoder: encoder, formatters: &formatters)
+            } else if !batch.deletedUUIDs.isEmpty {
+                try removeProfile()
+            }
             return
         }
 
@@ -113,8 +117,8 @@ nonisolated struct FolderExportWriter {
 
     // The profile has no history, so its file is replaced rather than
     // appended to.
-    private func writeProfile(_ record: Health_HealthRecord?, encoder: JSONEncoder, formatters: inout DateFormatters) throws {
-        guard let record, record.detail.profile != Health_Profile() else { return }
+    private func writeProfile(_ record: Health_HealthRecord, encoder: JSONEncoder, formatters: inout DateFormatters) throws {
+        guard record.detail.profile != Health_Profile() else { return try removeProfile() }
         let snapshot = ExportedProfile(
             updatedAt: formatters.string(from: record.timestamp.date, zone: timeZone),
             profile: try JSONValue(message: record.detail.profile)
@@ -127,6 +131,15 @@ nonisolated struct FolderExportWriter {
         }
         try writeReadmeIfMissing()
         try updateManifest(adding: nil, encoder: encoder, formatters: &formatters)
+    }
+
+    // Every profile value was removed, so the stale snapshot goes too.
+    private func removeProfile() throws {
+        let url = baseURL.appending(path: Self.profileFileName)
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try Self.coordinateWrite(at: url, options: .forDeleting) { url in
+            try FileManager.default.removeItem(at: url)
+        }
     }
 
     // "HKQuantityTypeIdentifierHeartRate" -> "HeartRate". Used for folder
@@ -187,10 +200,14 @@ nonisolated struct FolderExportWriter {
     // Folders from other apps' file providers (iCloud Drive and the like)
     // expect coordinated access, so their sync doesn't read a half-written
     // file.
-    private static func coordinateWrite(at url: URL, _ body: (URL) throws -> Void) throws {
+    private static func coordinateWrite(
+        at url: URL,
+        options: NSFileCoordinator.WritingOptions = .forMerging,
+        _ body: (URL) throws -> Void
+    ) throws {
         var coordinationError: NSError?
         var bodyError: Error?
-        NSFileCoordinator().coordinate(writingItemAt: url, options: .forMerging, error: &coordinationError) { url in
+        NSFileCoordinator().coordinate(writingItemAt: url, options: options, error: &coordinationError) { url in
             do { try body(url) } catch { bodyError = error }
         }
         if let error = coordinationError ?? bodyError { throw error }

@@ -127,13 +127,6 @@ func (s *HealthStore) ApplyChanges(ctx context.Context, records []*pb.HealthReco
 				continue
 			}
 
-			// The profile is a snapshot under a fixed uuid, so a newer one
-			// replaces the stored row instead of being skipped as a duplicate.
-			if rec.GetType() == ProfileType {
-				if _, err := s.deleteRecords(ctx, tx, []string{uuid}); err != nil {
-					return fmt.Errorf("replace profile: %w", err)
-				}
-			}
 			if err := s.insertRecord(ctx, tx, rec, result); err != nil {
 				return fmt.Errorf("record %s: %w", uuid, err)
 			}
@@ -221,11 +214,20 @@ func (s *HealthStore) insertRecord(ctx context.Context, tx bun.Tx, rec *pb.Healt
 
 	row := s.buildHealthRecord(rec, sourceRevisionID, deviceID, nil)
 
+	// Dedupe strictly on uuid; other constraint violations must still error
+	// and roll back rather than being silently skipped. A duplicate is
+	// updated in one atomic statement in two cases: the profile, a snapshot
+	// under a fixed uuid that each newer upload replaces; and a row stored
+	// without detail, by a server from before detail existed, so a replayed
+	// sample fills it in.
 	res, err := tx.NewInsert().
 		Model(&row).
-		// Dedupe strictly on uuid; other constraint violations must still
-		// error and roll back rather than being silently skipped.
-		On("CONFLICT (uuid) DO NOTHING").
+		On("CONFLICT (uuid) DO UPDATE").
+		Set("detail = EXCLUDED.detail").
+		Set("timestamp = EXCLUDED.timestamp").
+		Set("start_date = EXCLUDED.start_date").
+		Set("end_date = EXCLUDED.end_date").
+		Where("EXCLUDED.type = ? OR (?TableAlias.detail IS NULL AND EXCLUDED.detail IS NOT NULL)", ProfileType).
 		Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("insert health record: %w", err)

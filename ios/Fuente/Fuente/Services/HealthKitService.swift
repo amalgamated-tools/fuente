@@ -29,12 +29,14 @@ protocol HealthKitServiceProtocol {
     // Returns at most `limit` changes after `anchor` (nil = from the start).
     func fetchChanges(for sampleType: HKSampleType, anchor: HKQueryAnchor?, limit: Int) async throws -> SampleChanges
     // The current profile snapshot, or nil if nothing is set or shared.
-    func fetchProfile() async -> Health_HealthRecord?
+    // Nil when nothing is set or shared. Throws if HealthKit can't be read
+    // (e.g. the phone is locked), so a partial profile is never exported.
+    func fetchProfile() async throws -> Health_HealthRecord?
 }
 
 extension HealthKitServiceProtocol {
     var typesToSync: [HKSampleType] { typesToRead.sorted { $0.identifier < $1.identifier } }
-    func fetchProfile() async -> Health_HealthRecord? { nil }
+    func fetchProfile() async throws -> Health_HealthRecord? { nil }
 }
 
 enum HealthKitServiceError: LocalizedError {
@@ -207,18 +209,38 @@ final class HealthKitService: HealthKitServiceProtocol {
         try await healthStore.requestAuthorization(toShare: [], read: Set<HKObjectType>(typesToRead).union(characteristicTypes))
     }
 
-    func fetchProfile() async -> Health_HealthRecord? {
-        // Each read throws when the value isn't shared, which just leaves
-        // that field out.
+    func fetchProfile() async throws -> Health_HealthRecord? {
+        let store = healthStore
         let values = HealthRecordDetail.ProfileValues(
-            birthDate: try? healthStore.dateOfBirthComponents(),
-            biologicalSex: (try? healthStore.biologicalSex())?.biologicalSex.rawValue,
-            bloodType: (try? healthStore.bloodType())?.bloodType.rawValue,
-            skinType: (try? healthStore.fitzpatrickSkinType())?.skinType.rawValue,
-            wheelchairUse: (try? healthStore.wheelchairUse())?.wheelchairUse.rawValue,
-            moveMode: (try? healthStore.activityMoveMode())?.activityMoveMode.rawValue
+            birthDate: try Self.characteristic { try store.dateOfBirthComponents() },
+            biologicalSex: try Self.characteristic { try store.biologicalSex().biologicalSex.rawValue },
+            bloodType: try Self.characteristic { try store.bloodType().bloodType.rawValue },
+            skinType: try Self.characteristic { try store.fitzpatrickSkinType().skinType.rawValue },
+            wheelchairUse: try Self.characteristic { try store.wheelchairUse().wheelchairUse.rawValue },
+            moveMode: try Self.characteristic { try store.activityMoveMode().activityMoveMode.rawValue }
         )
         return HealthRecordDetail.profileRecord(values, now: Date())
+    }
+
+    // A value that isn't shared or set just drops out of the profile. Any
+    // other error, such as the database being locked, is thrown so the
+    // saved snapshot isn't replaced by a partial one.
+    static func characteristic<T>(_ read: () throws -> T) throws -> T? {
+        do {
+            return try read()
+        } catch let error as NSError where isMissingValue(error) {
+            return nil
+        }
+    }
+
+    static func isMissingValue(_ error: NSError) -> Bool {
+        guard error.domain == HKErrorDomain else { return false }
+        switch HKError.Code(rawValue: error.code) {
+        case .errorAuthorizationDenied, .errorAuthorizationNotDetermined, .errorNoData:
+            return true
+        default:
+            return false
+        }
     }
 
     func fetchChanges(for sampleType: HKSampleType, anchor: HKQueryAnchor?, limit: Int) async throws -> SampleChanges {
