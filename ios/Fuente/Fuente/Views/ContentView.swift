@@ -10,16 +10,26 @@ struct ContentView: View {
     
     var body: some View {
         VStack(spacing: 25) {
-            Image(systemName: "heart.text.square.fill")
-                .font(.system(size: 70))
-                .foregroundColor(.red)
-            
-            Text("Fuente")
-                .font(.largeTitle)
-                .bold()
+            VStack(spacing: 10) {
+                Image("LogoMark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 150)
+                    .accessibilityHidden(true)
+
+                Text("Fuente")
+                    .font(Brand.bold(40, relativeTo: .largeTitle))
+                    .foregroundStyle(Brand.text)
+
+                Text("HEALTH DATA EXPORT")
+                    .font(Brand.medium(13, relativeTo: .footnote))
+                    .tracking(2)
+                    .foregroundStyle(Brand.text.opacity(0.8))
+            }
+            .padding(.top, 20)
             
             Text(viewModel.statusMessage)
-                .font(.subheadline)
+                .font(Brand.medium(15, relativeTo: .subheadline))
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
@@ -31,13 +41,8 @@ struct ContentView: View {
                     Task { await viewModel.requestAuthorization() }
                 }) {
                     Text("Grant Health Permissions")
-                        .bold()
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.blue)
-                        .foregroundColor(.white)
-                        .cornerRadius(12)
                 }
+                .buttonStyle(BrandButtonStyle())
             } else {
                 if viewModel.isExporting {
                     VStack(spacing: 16) {
@@ -45,11 +50,11 @@ struct ContentView: View {
                             // Native filled horizontal progress bar
                             ProgressView(value: viewModel.exportProgress, total: 1.0)
                                 .progressViewStyle(.linear)
-                                .tint(.green)
+                                .tint(Brand.cyan)
                                 .frame(width: 250)
                             
                             Text(viewModel.statusMessage)
-                                .font(.caption)
+                                .font(Brand.medium(12, relativeTo: .caption))
                                 .foregroundColor(.secondary)
                         }
                         
@@ -57,13 +62,9 @@ struct ContentView: View {
                             viewModel.cancelExport()
                         }) {
                             Text("Cancel")
-                                .bold()
-                                .frame(maxWidth: .infinity)
-                                .padding()
-                                .background(Color.red)
-                                .foregroundColor(.white)
-                                .cornerRadius(12)
                         }
+                        // Navy on coral: white text on coral is too faint to read.
+                        .buttonStyle(BrandButtonStyle(fill: Brand.coral, foreground: Brand.navy))
                     }
                 } else {
                     VStack(spacing: 12) {
@@ -71,18 +72,13 @@ struct ContentView: View {
                             viewModel.startExport()
                         }) {
                             SyncButtonLabel(destination: viewModel.destinationSettings)
-                                .bold()
-                                .frame(maxWidth: .infinity)
-                                .padding()
-                                .background(Color.green)
-                                .foregroundColor(.white)
-                                .cornerRadius(12)
                         }
+                        .buttonStyle(BrandButtonStyle())
 
                         Button("Re-export Everything on Next Sync") {
                             viewModel.resetSyncState()
                         }
-                        .font(.footnote)
+                        .font(Brand.medium(13, relativeTo: .footnote))
                     }
                 }
             }
@@ -104,6 +100,8 @@ struct ContentView: View {
             #endif
         }
         .padding(30)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Brand.canvas.ignoresSafeArea())
         // Health data can't be read while the iPhone is locked, so keep the
         // screen on for the length of a sync.
         .onChange(of: viewModel.isExporting) { _, exporting in
