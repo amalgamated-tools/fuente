@@ -129,16 +129,24 @@ final class HealthKitService: HealthKitServiceProtocol {
     ]
 
     // Types that need a newer iOS than the deployment target. Read only when
-    // the device supports them.
+    // the device supports them. They're built from raw strings because older
+    // SDKs (such as the one CI builds with) don't declare the constants.
     var newerQuantityTypes: [HKQuantityTypeIdentifier] {
         var ids: [HKQuantityTypeIdentifier] = []
-        if #available(iOS 27.0, *) { ids.append(.heartRateVariabilityRMSSD) }
+        if #available(iOS 27.0, *) {
+            ids.append(HKQuantityTypeIdentifier(rawValue: "HKQuantityTypeIdentifierHeartRateVariabilityRMSSD"))
+        }
         return ids
     }
 
     var newerCategoryTypes: [HKCategoryTypeIdentifier] {
         var ids: [HKCategoryTypeIdentifier] = []
-        if #available(iOS 27.0, *) { ids += [.menopausalState, .bleedingAfterMenopause] }
+        if #available(iOS 27.0, *) {
+            ids += [
+                HKCategoryTypeIdentifier(rawValue: "HKCategoryTypeIdentifierMenopausalState"),
+                HKCategoryTypeIdentifier(rawValue: "HKCategoryTypeIdentifierBleedingAfterMenopause")
+            ]
+        }
         return ids
     }
 
