@@ -7,8 +7,10 @@
 //  store. Contains no UI state and no knowledge of the wire format.
 //
 
+import CoreLocation
 import Foundation
 import HealthKit
+import OSLog
 
 // Samples added and deleted after an anchor, plus the anchor to resume from.
 struct SampleChanges {
@@ -17,6 +19,9 @@ struct SampleChanges {
     let newAnchor: HKQueryAnchor
     // Voltage measurements for each added ECG, in microvolts.
     var voltages: [UUID: [Float]] = [:]
+    // Detail for added workout routes and medication doses, which need
+    // their own queries: route points and the medication's name.
+    var details: [UUID: Health_RecordDetail] = [:]
 }
 
 protocol HealthKitServiceProtocol {
@@ -54,6 +59,7 @@ enum HealthKitServiceError: LocalizedError {
 }
 
 final class HealthKitService: HealthKitServiceProtocol {
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.fuente", category: "HealthKit")
     let healthStore = HKHealthStore()
 
     // Every current HealthKit quantity type available on the deployment
@@ -180,17 +186,20 @@ final class HealthKitService: HealthKitServiceProtocol {
         types.insert(HKObjectType.electrocardiogramType())
         types.insert(HKObjectType.audiogramSampleType())
         types.insert(HKObjectType.stateOfMindType())
+        types.insert(HKSeriesType.workoutRoute())
         return types
     }
 
     // Blood pressure readings are correlations. Read access comes from the
     // systolic and diastolic types; requesting the correlation itself
-    // crashes, so it's only synced, never requested.
+    // crashes, so it's only synced, never requested. Medication doses are
+    // shared per medication, through the picker in requestAuthorization.
     var typesToSync: [HKSampleType] {
         var types = Array(typesToRead)
         if let bloodPressure = HKCorrelationType.correlationType(forIdentifier: .bloodPressure) {
             types.append(bloodPressure)
         }
+        types.append(HKObjectType.medicationDoseEventType())
         return types.sorted { $0.identifier < $1.identifier }
     }
 
@@ -207,6 +216,18 @@ final class HealthKitService: HealthKitServiceProtocol {
             throw HealthKitServiceError.healthDataUnavailable
         }
         try await healthStore.requestAuthorization(toShare: [], read: Set<HKObjectType>(typesToRead).union(characteristicTypes))
+        // iOS shows the medication picker only the first time. After that
+        // it returns at once, and the person shares each new medication
+        // from the Health app, where it also offers to when one is added.
+        // Medications are optional: dismissing the picker or a picker error
+        // mustn't stop the types already allowed in the Health sheet.
+        do {
+            try await healthStore.requestPerObjectReadAuthorization(
+                for: HKObjectType.userAnnotatedMedicationType(), predicate: nil
+            )
+        } catch {
+            Self.logger.notice("Medication sharing not granted: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     func fetchProfile() async throws -> Health_HealthRecord? {
@@ -256,15 +277,62 @@ final class HealthKitService: HealthKitServiceProtocol {
             for case let ecg as HKElectrocardiogram in result.addedSamples {
                 voltages[ecg.uuid] = try await voltageMeasurements(of: ecg)
             }
+            var details: [UUID: Health_RecordDetail] = [:]
+            for case let route as HKWorkoutRoute in result.addedSamples {
+                var detail = Health_RecordDetail()
+                detail.workoutRoute = HealthRecordDetail.workoutRoute(
+                    workoutUUID: try await workout(containing: route),
+                    locations: try await locations(of: route)
+                )
+                details[route.uuid] = detail
+            }
+            let doses = result.addedSamples.compactMap { $0 as? HKMedicationDoseEvent }
+            if !doses.isEmpty {
+                let (infos, unmatched) = try await HealthRecordDetail.matchMedications(
+                    doses: doses.map { ($0.uuid, $0.medicationConceptIdentifier) }
+                ) { [healthStore] in
+                    try await HKUserAnnotatedMedicationQueryDescriptor().result(for: healthStore)
+                        .map { ($0.medication.identifier, HealthRecordDetail.medicationInfo(from: $0)) }
+                }
+                if !unmatched.isEmpty {
+                    Self.logger.notice("Exporting \(unmatched.count) medication doses without a name: their medication isn't shared")
+                }
+                for dose in doses {
+                    var detail = Health_RecordDetail()
+                    detail.medicationDose = HealthRecordDetail.medicationDose(from: dose, medication: infos[dose.uuid])
+                    details[dose.uuid] = detail
+                }
+            }
             return SampleChanges(
                 added: result.addedSamples,
                 deletedUUIDs: result.deletedObjects.map(\.uuid),
                 newAnchor: result.newAnchor,
-                voltages: voltages
+                voltages: voltages,
+                details: details
             )
         } catch {
             throw HealthKitServiceError.queryFailed(type: sampleType.identifier, underlying: error)
         }
+    }
+
+    private func locations(of route: HKWorkoutRoute) async throws -> [CLLocation] {
+        var locations: [CLLocation] = []
+        locations.reserveCapacity(route.count)
+        for try await location in HKWorkoutRouteQueryDescriptor(route).results(for: healthStore) {
+            locations.append(location)
+        }
+        return locations
+    }
+
+    private func workout(containing route: HKWorkoutRoute) async throws -> UUID? {
+        let workouts = try await HKSampleQueryDescriptor(
+            predicates: [.workout(HKQuery.predicateForSamples(withStart: route.startDate, end: route.endDate))],
+            sortDescriptors: []
+        ).result(for: healthStore)
+        return HealthRecordDetail.matchingWorkout(
+            start: route.startDate, end: route.endDate,
+            in: workouts.map { ($0.uuid, $0.startDate, $0.endDate) }
+        )
     }
 
     private func voltageMeasurements(of ecg: HKElectrocardiogram) async throws -> [Float] {

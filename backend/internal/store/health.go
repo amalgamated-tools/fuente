@@ -35,7 +35,8 @@ type HealthRecord struct {
 	Count            *int64  `bun:"count"`
 	WorkoutID        *int64  `bun:"workout_id"`
 	// RecordDetail as JSON (protojson field names), for blood pressure,
-	// ECGs, audiograms, State of Mind and the profile. NULL otherwise.
+	// ECGs, audiograms, State of Mind, workout routes, medication doses and
+	// the profile. NULL otherwise.
 	Detail *string `bun:"detail"`
 }
 

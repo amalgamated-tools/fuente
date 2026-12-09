@@ -1,195 +1,201 @@
 # Fuente
 
-Fuente is a self-hosted health-data pipeline with two parts:
+Fuente exports your Apple Health data, all of it, and keeps the export up to date. The first sync copies your full history. Each sync after that copies only what changed, including samples you deleted in Health.
 
-- an iOS app that reads Apple Health / HealthKit data and serializes it with Protocol Buffers
-- a Go backend that accepts either streamed protobuf payloads or uploaded Apple Health export ZIP files, and persists them to a database
+It's free, and it doesn't send your data anywhere you didn't choose. You can send it to either of these:
 
-## Repository layout
+- **A folder**, for example in iCloud Drive. You get plain JSON files you can open with any tool. No server needed.
+- **Your own Fuente server**: a small Go server you run yourself, which stores everything in SQLite or PostgreSQL.
+
+## Quick start: export to a folder
+
+1. Install the app (see [Getting the app](#getting-the-app)).
+2. Open Fuente and tap **Grant Health Permissions**. Turn on everything you want exported.
+3. Tap the gear icon, set **Sync To** to **Folder**, tap **Choose Folder…**, pick a folder (iCloud Drive works well), then tap **Save**.
+4. Tap **Sync to Folder**. Keep the app open and the screen on for the first sync. With years of data it can take a few minutes.
+
+Sync again whenever you like. Only new and deleted samples are copied.
+
+To export everything again from scratch, tap **Re-export Everything on Next Sync**.
+
+## Quick start: send to your own server
+
+1. Start the server with Docker:
+
+   ```bash
+   export FUENTE_API_TOKEN=$(openssl rand -hex 32)
+   echo "FUENTE_API_TOKEN=$FUENTE_API_TOKEN" >> .env   # keep the token
+   docker compose up -d
+   ```
+
+2. Show a setup QR code. Use the address your iPhone uses to reach this machine:
+
+   ```bash
+   docker compose exec fuente ./fuente setup-qr --url http://192.168.1.10:8080
+   ```
+
+3. Scan the code with the iPhone Camera app, tap the Fuente banner, check the address, and tap **Connect**.
+4. In Fuente, tap **Grant Health Permissions**, then **Sync to Fuente Server**.
+
+The QR code contains your token, so don't share it or keep screenshots of it. See [Running the server](#running-the-server) for PostgreSQL, HTTPS and all the settings.
+
+## What gets exported
+
+| Kind | What you get |
+|---|---|
+| Measurements | About 50 types, such as steps, heart rate, weight, energy, distance, VO₂ max and nutrition, each with its value and unit |
+| Events and states | Sleep, mindful minutes, symptoms, cycle tracking and similar category types |
+| Workouts | Type, duration, distance, energy, plus events such as pauses and laps |
+| Workout routes | Every GPS point: time, position, altitude, speed, course and accuracy, linked to its workout |
+| Blood pressure | Systolic and diastolic as one reading |
+| ECGs | Classification, average heart rate, symptoms and the full voltage trace |
+| Hearing | Audiogram hearing levels for each ear and frequency |
+| State of Mind | Momentary or daily, how you felt, plus labels and associations |
+| Medications | Each logged dose: medication name, taken or skipped, and the amount |
+| Profile | Birth date, biological sex, blood type, skin type, wheelchair use |
+
+Every sample keeps its source app, device, time zone and metadata.
+
+**Medications** are shared one at a time. iOS asks once when you first grant access. After that, choose which medications Fuente can read in **Health → your profile picture → Apps → Fuente**. If you stop sharing a medication, any of its doses Fuente hasn't exported yet are exported without the medication's name.
+
+## The folder format
+
+Fuente creates a `Fuente` folder inside the folder you picked:
 
 ```text
-.
-├── backend/                  Go HTTP server and ingestion code
-│   ├── cmd/server/           Server entrypoint
-│   ├── db/migrations/        SQL migrations (postgres/ and sqlite/)
-│   └── internal/
-│       ├── db/               Database setup and migration runner
-│       ├── ingest/           Apple Health ZIP/XML parsing
-│       ├── otel/             Logging and OpenTelemetry setup
-│       ├── pb/               Generated Go protobuf types
-│       ├── server/           HTTP handlers and routing
-│       └── telemetry/        Anonymous telemetry (opt-in)
-├── ios/Fuente/               SwiftUI iOS app
-│   └── Fuente/Models/proto/  Generated Swift protobuf types
-├── proto/                    Shared protobuf schema
-├── testfile/                 Sample export fixtures
-├── compile_protos.sh         Regenerates Go and Swift protobuf code
-├── docker-compose.yml        Run the backend in Docker (SQLite)
-└── docker-compose.postgres.yml  Override to add a PostgreSQL service
+Fuente/
+├── README.md               how to read the files
+├── manifest.json           format version, last write time, types present
+├── profile.json            latest profile values
+├── StepCount/2026-12.jsonl one file per type per month (UTC, by start time)
+├── Workout/2026-12.jsonl
+├── ...
+└── _deletions/2026-12.jsonl samples deleted from Health
 ```
 
-## How it works
+Each `.jsonl` file holds one JSON object per line. Files are only ever added to, so to get your current data:
 
-### iOS app
+1. Read every line. Skip any line that isn't valid JSON, which can happen if a write was cut off.
+2. Keep the last line for each `uuid`.
+3. Drop every `uuid` listed in `_deletions`.
 
-The SwiftUI app requests HealthKit access and syncs a broad set of quantity, category, and workout types incrementally. For each type it runs an anchored HealthKit query, converts new samples into the shared `HealthRecord` protobuf message, and sends them with any deleted sample UUIDs in batches of `HealthExportPayload`. The anchor for each type is saved only after the server accepts a batch. The first sync sends the full history; later syncs send only changes. "Re-export Everything on Next Sync" clears the saved anchors.
+Times are ISO 8601 in the time zone where the sample was recorded. Special kinds such as ECGs, routes and medication doses keep their readings in a `detail` object. The `README.md` that Fuente writes into the folder describes each field.
 
-Key files:
+## Getting the app
 
-- `ios/Fuente/Fuente/Services/SyncEngine.swift` — incremental sync loop
-- `ios/Fuente/Fuente/Services/AnchorStore.swift` — saved query anchors
-- `ios/Fuente/Fuente/Services/SyncDestination.swift` — where batches go
-- `ios/Fuente/Fuente/Services/HealthKitService.swift` — HealthKit access
-- `ios/Fuente/Fuente/Services/HealthRecordMapper.swift` — HealthKit → protobuf
-- `ios/Fuente/Fuente/Services/SetupLink.swift` — `fuente://setup` links from the setup QR code
-- `ios/Fuente/Fuente/ViewModels/ExportViewModel.swift`
+Fuente isn't on the App Store yet. Until it is, build it with Xcode:
 
-### Backend
+1. Open `ios/Fuente/Fuente.xcodeproj` in Xcode 26 or later.
+2. Select the **Fuente** target. Under **Signing & Capabilities**, pick your own team and change the bundle identifier to one of yours, for example `com.yourname.Fuente`.
+3. Connect your iPhone (iOS 26.5 or later) and press Run.
 
-The Go server starts on port `8080` and exposes three routes. The two data routes require `Authorization: Bearer <FUENTE_API_TOKEN>`; the health check is public.
+## Running the server
 
-- `GET  /api/health` — health check, returns `{"status":"ok"}`
-- `POST /api/v1/tracks/stream` — accepts a raw binary protobuf payload; inserts new records (deduped on UUID) and deletes any listed in `deleted_uuids`, in one transaction
-- `POST /api/v1/tracks/ingest` — accepts a `multipart/form-data` upload with the Apple Health export ZIP in a `file` part (the file part may be `application/zip` or `application/octet-stream` for iOS Shortcuts)
+The server is optional. You only need it if you want your data in a database.
 
-For ZIP imports, the backend opens the archive, finds `export.xml`, and streams XML records out of the file instead of loading the whole export into memory.
-
-Key files:
-
-- `backend/cmd/server/main.go`
-- `backend/internal/server/ingest.go`
-- `backend/internal/server/zip.go`
-- `backend/internal/ingest/zip_parser.go`
-
-### Persistence
-
-The backend stores ingested records in a SQL database. By default it uses an embedded SQLite file; set `DATABASE_URL` to a `postgres://` URL to switch to PostgreSQL.
-
-Migrations are embedded in the binary and applied automatically on startup. The schema covers source revisions, devices, workouts, workout events, and health records.
-
-## Shared schema
-
-The protobuf contract lives in `proto/health.proto` and defines:
-
-- `HealthRecord` — a single HealthKit sample with timestamps, value, unit, UUID, source, device, metadata, and optional workout details
-- `HealthExportPayload` — a batch of `HealthRecord` messages for a user, plus `deleted_uuids` for samples removed from HealthKit (the server deletes matching records)
-- `SourceRevision` — originating app/source and its versions (mirrors `HKSourceRevision`)
-- `Device` — hardware that generated the sample (mirrors `HKDevice`)
-- `Workout` — workout aggregate statistics (mirrors `HKWorkout`)
-- `WorkoutEvent` — individual workout events such as pauses and laps
-
-Generated code is checked in for both platforms:
-
-- Go: `backend/internal/pb/health.pb.go`
-- Swift: `ios/Fuente/Fuente/Models/proto/health.pb.swift`
-
-## Local development
-
-### Prerequisites
-
-- Go `1.26.4`
-- `protoc`, `protoc-gen-go`, `protoc-gen-swift` (only needed to regenerate protobufs)
-- Swift/Xcode with HealthKit support for the iOS app
-
-[mise](https://mise.jdx.dev/) can pin the Go version automatically; a `mise.toml` is included.
-
-### Run the backend
+### With Docker
 
 ```bash
-# Start once (no reload)
-make run
+export FUENTE_API_TOKEN=$(openssl rand -hex 32)
 
-# Start with live reload via air
-make dev
+# SQLite, stored in the fuente-data Docker volume
+docker compose up -d
+
+# Or PostgreSQL
+POSTGRES_PASSWORD=secret docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
 ```
 
-Or directly from the `backend/` directory:
+### Without Docker
 
 ```bash
 cd backend
 export FUENTE_API_TOKEN=$(openssl rand -hex 32)
-echo "$FUENTE_API_TOKEN"   # copy this into the iOS app's Settings
 go run ./cmd/server
+go run ./cmd/server setup-qr --url http://192.168.1.10:8080   # in another terminal, same token
 ```
 
-The server won't start without `FUENTE_API_TOKEN`. For local development you can set `FUENTE_AUTH_DISABLED=true` instead.
+### Connecting the app by hand
 
-#### Connect the iOS app
+Instead of scanning the QR code, tap the gear icon, set **Sync To** to **Fuente Server**, and enter the server address and the token. The token is stored in the iPhone's Keychain.
 
-The quickest way is a QR code. In another terminal with the same `FUENTE_API_TOKEN`, run:
+The app sends the token with every request, so it only allows plain `http://` for local and Tailscale addresses: private IPs, `localhost`, `.local` names, single-word hostnames, and Tailscale's `100.64.0.0/10` range. Anything else needs `https://`, for example behind a reverse proxy or `tailscale serve`.
 
-```bash
-go run ./cmd/server setup-qr --url http://192.168.1.10:8080
-```
-
-Use the address your iPhone uses to reach the server; without `--url` (or `FUENTE_PUBLIC_URL`) the command lists this machine's local addresses. Scan the code with the iPhone Camera app, tap the Fuente banner, check the server address, and tap Connect. The code contains the token, so don't share it or keep screenshots of it. The server never prints it on its own, so the token stays out of logs.
-
-You can also tap the gear icon and enter the server address and the same token by hand. Either way, the token is stored in the device's Keychain.
-
-The app sends the token with every request, so it only allows plain `http://` for addresses on your local network or Tailscale: private IPs, `localhost`, `.local` names, single-word hostnames, and Tailscale's `100.64.0.0/10` range. Anything else needs `https://`, for example behind a reverse proxy or `tailscale serve`.
-
-The app sends the token with every request, so it only allows plain `http://` for addresses on your local network or Tailscale: private IPs, `localhost`, `.local` names, single-word hostnames, and Tailscale's `100.64.0.0/10` range. Anything else needs `https://`, for example behind a reverse proxy or `tailscale serve`.
-
-### Test and build the backend
-
-```bash
-make test
-make build
-
-# Or directly:
-cd backend
-go test -race ./...
-go build ./cmd/server
-```
-
-### Regenerate protobufs
-
-```bash
-make protos
-# equivalent to:
-./compile_protos.sh
-```
-
-### Configuration
+### Settings
 
 Copy `.env.sample` to `.env` and adjust as needed.
 
 | Variable | Default | Description |
 |---|---|---|
-| `PORT` | `8080` | HTTP listen port |
-| `FUENTE_API_TOKEN` | — | **Required.** Bearer token for the data routes, at least 16 characters. Generate with `openssl rand -hex 32`. |
-| `FUENTE_PUBLIC_URL` | — | Server address the iPhone uses, for `fuente setup-qr` when `--url` isn't given |
+| `FUENTE_API_TOKEN` | — | **Required.** Token the app sends, at least 16 characters. Generate with `openssl rand -hex 32`. |
+| `FUENTE_PUBLIC_URL` | — | Server address the iPhone uses, for `setup-qr` when `--url` isn't given |
 | `FUENTE_AUTH_DISABLED` | `false` | Set to `true` to run without a token (local development only) |
-| `DATABASE_URL` | — | PostgreSQL connection string (e.g. `postgres://user:password@host:5432/fuente?sslmode=disable`). Omit to use SQLite. |
-| `DATABASE_PATH` | auto | SQLite file path (default: `/data/fuente.db` if `/data` is writable; otherwise the OS cache dir or `$TMPDIR/fuente/fuente.db`; ignored when `DATABASE_URL` is set) |
+| `PORT` | `8080` | HTTP listen port |
+| `DATABASE_URL` | — | PostgreSQL connection string, e.g. `postgres://user:password@host:5432/fuente?sslmode=disable`. Omit to use SQLite. |
+| `DATABASE_PATH` | auto | SQLite file path. Defaults to `/data/fuente.db` if `/data` is writable, otherwise the OS cache dir or `$TMPDIR/fuente/fuente.db`. Ignored when `DATABASE_URL` is set. |
 | `LOG_FORMAT` | `json` | `json` or `text` |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
 | `TELEMETRY_ENABLED` | `false` | Opt in to anonymous telemetry |
-| `TELEMETRY_ENDPOINT` | `https://telemetry-worker.amalgamated-tools.workers.dev` | Override the telemetry collection endpoint (only used when `TELEMETRY_ENABLED=true`) |
+| `TELEMETRY_ENDPOINT` | `https://telemetry-worker.amalgamated-tools.workers.dev` | Telemetry endpoint, used only when `TELEMETRY_ENABLED=true` |
 
-## Docker deployment
+### API
 
-```bash
-# Both setups require a token (the Postgres file is an overlay on docker-compose.yml, which passes it through)
-export FUENTE_API_TOKEN=$(openssl rand -hex 32)
-echo "$FUENTE_API_TOKEN"   # copy this into the iOS app's Settings, and keep it (for example in .env)
+The two data routes require `Authorization: Bearer <FUENTE_API_TOKEN>`. The health check is public.
 
-# SQLite (data stored in the fuente-data Docker volume)
-docker compose up -d
+- `GET  /api/health`: returns `{"status":"ok"}`
+- `POST /api/v1/tracks/stream`: a binary protobuf `HealthExportPayload`. New records are inserted (deduplicated by UUID), and records listed in `deleted_uuids` are deleted, in one transaction. Special kinds are stored as JSON in the `detail` column of `health_records`.
+- `POST /api/v1/tracks/ingest`: a `multipart/form-data` upload of an Apple Health export ZIP in a `file` part. This route is unfinished: it checks and parses `export.xml` but doesn't store anything yet.
 
-# PostgreSQL (add the postgres service overlay)
-POSTGRES_PASSWORD=secret docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
+Migrations are built into the binary and run on startup.
 
-# Show a QR code that sets up the iOS app. Use the host machine's address,
-# not the container's. --url can be left out if FUENTE_PUBLIC_URL is set.
-docker compose exec fuente ./fuente setup-qr --url http://192.168.1.10:8080
+## Development
+
+### Repository layout
+
+```text
+.
+├── backend/                  Go server
+│   ├── cmd/server/           Entrypoint and the setup-qr command
+│   ├── db/migrations/        SQL migrations (postgres/ and sqlite/)
+│   └── internal/             Database, ingest, logging, protobuf types, HTTP, telemetry
+├── ios/Fuente/               SwiftUI iOS app
+├── proto/health.proto        Shared protobuf schema
+├── testfile/                 Sample Apple Health export fixtures
+└── compile_protos.sh         Regenerates Go and Swift protobuf code
 ```
 
-## Sample data
+### How the app syncs
 
-Sample Apple Health export fixtures live under `testfile/`, including:
+For each data type, the app runs an anchored HealthKit query, converts new samples to `HealthRecord` protobuf messages, and hands them with any deleted UUIDs to the chosen destination. A type's anchor is saved only after the destination accepts the batch, so an interrupted sync picks up where it left off.
 
-- `mock_export.zip`
-- `apple_health_export/export.xml`
+Key files are in `ios/Fuente/Fuente/Services/`:
 
-You can use them to exercise the ZIP import endpoint during local development.
+- `SyncEngine.swift`: the sync loop
+- `HealthKitService.swift`: HealthKit access
+- `HealthRecordMapper.swift` and `HealthRecordDetail.swift`: HealthKit to protobuf
+- `SyncDestination.swift` and `FolderDestination.swift`: the server and folder destinations
+- `AnchorStore.swift`: saved query anchors
+
+### Prerequisites
+
+- Go `1.26.4` ([mise](https://mise.jdx.dev/) picks it up from `mise.toml`)
+- Xcode 26 or later for the iOS app
+- `protoc`, `protoc-gen-go` and `protoc-gen-swift`, only to regenerate protobufs
+
+### Common tasks
+
+```bash
+make run       # start the server
+make dev       # start with live reload (air)
+make test      # backend tests (go test -race ./...)
+make build     # build the server
+make protos    # regenerate protobuf code after editing proto/health.proto
+```
+
+Run the iOS tests in Xcode (⌘U) or with:
+
+```bash
+cd ios/Fuente
+xcodebuild test -project Fuente.xcodeproj -scheme Fuente -destination 'platform=iOS Simulator,name=iPhone 17'
+```
+
+The fixtures in `testfile/` (`mock_export.zip` and `apple_health_export/export.xml`) are for testing the ZIP route's parsing.

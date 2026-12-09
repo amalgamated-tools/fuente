@@ -101,8 +101,12 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 }
 
 // DetailVersion is reported in every upload reply. The app won't mark records
-// with detail as synced unless the reply includes it.
-const DetailVersion = 1
+// with detail as synced unless the reply's version covers their kind.
+// Bump it whenever a RecordDetail kind is added:
+//
+//	1: blood pressure, ECG, audiogram, State of Mind, profile
+//	2: workout route, medication dose
+const DetailVersion = 2
 
 // formatTimestamp renders a protobuf timestamp for logging, or "<unset>" if absent.
 func formatTimestamp(ts *timestamppb.Timestamp) string {

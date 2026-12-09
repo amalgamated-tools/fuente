@@ -46,6 +46,9 @@ enum ServerDestinationError: LocalizedError, Equatable {
 struct ServerDestination: SyncDestination {
     let client: any ExportClientProtocol
     var userID: String = Bundle.main.bundleIdentifier ?? "unknown"
+    // Well under the server's 64 MiB body limit. One batch of long workout
+    // routes can pass it, at about 90 bytes for each GPS point.
+    var maxUploadBytes = 16 << 20
 
     func prepare() throws {
         try client.validateConfig()
@@ -56,7 +59,31 @@ struct ServerDestination: SyncDestination {
         payload.userID = userID
         payload.records = batch.records
         payload.deletedUuids = batch.deletedUUIDs
-        let reply = try await client.upload(try payload.serializedData())
+        let data = try payload.serializedData()
+
+        // Split an oversized batch in half until each part fits. The engine
+        // saves the anchor only after deliver returns, so a failed part
+        // means the whole batch is sent again; the server skips the parts
+        // it already stored. A single record over the limit is sent as is.
+        // Deletions go with the last part: the server inserts before it
+        // deletes, so a deletion sent earlier would be undone by a later
+        // part that still carries the deleted record.
+        if data.count > maxUploadBytes, batch.records.count > 1 {
+            let half = batch.records.count / 2
+            try await deliver(SyncBatch(
+                typeIdentifier: batch.typeIdentifier,
+                records: Array(batch.records[..<half]),
+                deletedUUIDs: []
+            ))
+            try await deliver(SyncBatch(
+                typeIdentifier: batch.typeIdentifier,
+                records: Array(batch.records[half...]),
+                deletedUUIDs: batch.deletedUUIDs
+            ))
+            return
+        }
+
+        let reply = try await client.upload(data)
 
         // Servers from before deleted_uuids existed reply 200 and silently
         // ignore deletions. Accepting that would advance the anchor past
@@ -69,18 +96,30 @@ struct ServerDestination: SyncDestination {
         // drop its detail. Don't advance past it until the server can keep
         // it; an upgraded server fills the detail in when the batch is
         // resent.
-        if batch.records.contains(where: \.hasDetail), !Self.acknowledgesDetail(reply) {
+        let required = batch.records.map(Self.requiredDetailVersion).max() ?? 0
+        if required > 0, Self.detailVersion(in: reply) < required {
             throw ServerDestinationError.detailNotAcknowledged
         }
     }
 
-    static func acknowledgesDetail(_ reply: String) -> Bool {
+    // The server detail_version that first stored each kind. A server
+    // without a kind in its generated code drops it while still replying
+    // with its older version, so each kind needs its own minimum.
+    static func requiredDetailVersion(_ record: Health_HealthRecord) -> Int {
+        switch record.detail.kind {
+        case nil: 0
+        case .bloodPressure, .electrocardiogram, .audiogram, .stateOfMind, .profile: 1
+        case .workoutRoute, .medicationDose: 2
+        }
+    }
+
+    // 0 when the reply has no detail_version, from a server before detail.
+    static func detailVersion(in reply: String) -> Int {
         struct Reply: Decodable {
             let detailVersion: Int
             enum CodingKeys: String, CodingKey { case detailVersion = "detail_version" }
         }
-        guard let reply = try? JSONDecoder().decode(Reply.self, from: Data(reply.utf8)) else { return false }
-        return reply.detailVersion >= 1
+        return (try? JSONDecoder().decode(Reply.self, from: Data(reply.utf8)))?.detailVersion ?? 0
     }
 
     static func acknowledgesDeletions(_ reply: String) -> Bool {
