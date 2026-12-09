@@ -157,6 +157,35 @@ final class StubURLProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
+// Redirects the first request to plain HTTP on a public IP, and records
+// every request that reaches it.
+final class RedirectingURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var requests: [URLRequest] = []
+    static let target = URL(string: "http://8.8.8.8/api/v1/tracks/stream")!
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.requests.append(request)
+        if request.url == Self.target {
+            let ok = HTTPURLResponse(url: Self.target, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: ok, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(#"{"inserted":0,"skipped":0,"deleted":0}"#.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        let redirect = HTTPURLResponse(url: request.url!, statusCode: 307, httpVersion: nil,
+                                       headerFields: ["Location": Self.target.absoluteString])!
+        var next = request
+        next.url = Self.target
+        client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: redirect)
+        // Reached when the redirect is refused: deliver the 307 itself.
+        client?.urlProtocol(self, didReceive: redirect, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
 // Serialized because StubURLProtocol's state is shared.
 @Suite(.serialized)
 @MainActor
@@ -190,6 +219,20 @@ struct ExportClientTests {
         await #expect(throws: ExportClientError.unauthorized) {
             try await makeClient(token: "wrong").upload(Data())
         }
+    }
+
+    @Test func refusesRedirects() async throws {
+        RedirectingURLProtocol.requests = []
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [RedirectingURLProtocol.self]
+        let config = ServerConfig(serverURL: URL(string: "http://10.0.0.2:8080")!, apiToken: "secret-token")
+        let client = ExportClient(config: { config }, session: URLSession(configuration: configuration))
+
+        await #expect(throws: ExportClientError.redirected(to: "http://8.8.8.8/api/v1/tracks/stream")) {
+            try await client.upload(Data("health data".utf8))
+        }
+        // Nothing was sent to the redirect target.
+        #expect(RedirectingURLProtocol.requests.map(\.url) == [URL(string: "http://10.0.0.2:8080/api/v1/tracks/stream")!])
     }
 
     @Test func missingConfigFailsBeforeAnyRequest() async {

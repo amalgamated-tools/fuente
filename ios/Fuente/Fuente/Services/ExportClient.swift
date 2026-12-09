@@ -21,6 +21,7 @@ enum ExportClientError: LocalizedError, Equatable {
     case invalidResponse
     case unauthorized
     case serverRejected(statusCode: Int)
+    case redirected(to: String)
 
     var errorDescription: String? {
         switch self {
@@ -30,7 +31,22 @@ enum ExportClientError: LocalizedError, Equatable {
             return "The server rejected the API token. Check it in Settings."
         case .serverRejected(let statusCode):
             return "Server rejected payload with status: \(statusCode)"
+        case .redirected(let location):
+            return "The server redirected to \(location). Fuente doesn't follow redirects; if that's your server, enter its address in Settings."
         }
+    }
+}
+
+// Refuses every redirect. The Fuente server never redirects this endpoint,
+// and following a 307/308 would resend the health data and token to an
+// address that never passed ServerSettings' checks, such as plain HTTP to a
+// public IP (NSAllowsLocalNetworking lets IP-address loads through ATS).
+final class RejectRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }
 
@@ -55,10 +71,15 @@ struct ExportClient: ExportClientProtocol {
         }
         request.httpBody = payload
 
-        let (responseData, response) = try await session.data(for: request)
+        let (responseData, response) = try await session.data(for: request, delegate: RejectRedirects())
 
         guard let httpResponse = response as? HTTPURLResponse else {
             throw ExportClientError.invalidResponse
+        }
+        if (300...399).contains(httpResponse.statusCode) {
+            let location = httpResponse.value(forHTTPHeaderField: "Location")
+                .flatMap { URL(string: $0, relativeTo: config.streamEndpoint)?.absoluteString } ?? "another address"
+            throw ExportClientError.redirected(to: location)
         }
         if httpResponse.statusCode == 401 {
             throw ExportClientError.unauthorized
