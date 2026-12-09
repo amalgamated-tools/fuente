@@ -120,10 +120,7 @@ final class ExportViewModel: ObservableObject {
     func saveServerSettings(serverURL: String, token: String?) throws {
         guard !isExporting else { return }
         let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        let newURL = ServerSettings.normalizedURL(trimmed)
-        if !trimmed.isEmpty, newURL == nil {
-            throw ServerSettingsError.invalidURL
-        }
+        let newURL = trimmed.isEmpty ? nil : try ServerSettings.validatedURL(trimmed)
         let oldURL = try? settings.config().serverURL
         if newURL != oldURL {
             try anchors.reset()
