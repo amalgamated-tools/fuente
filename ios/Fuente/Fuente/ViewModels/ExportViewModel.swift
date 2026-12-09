@@ -25,6 +25,7 @@ final class ExportViewModel: ObservableObject {
     let anchors: any AnchorStore
     let engine: SyncEngine
     let settings: ServerSettings
+    let destinationSettings: DestinationSettings
 
     // Holds the in-flight sync so it can be cancelled from the UI.
     private var exportTask: Task<Void, Never>?
@@ -35,11 +36,17 @@ final class ExportViewModel: ObservableObject {
     // dependencies can be constructed in the MainActor-isolated body.
     convenience init() {
         let settings = ServerSettings()
+        let destinationSettings = DestinationSettings()
         self.init(
             healthKit: HealthKitService(),
             anchors: FileAnchorStore(),
-            destination: ServerDestination(client: ExportClient(config: { try settings.config() })),
-            settings: settings
+            destination: SelectedDestination(
+                settings: destinationSettings,
+                server: ServerDestination(client: ExportClient(config: { try settings.config() })),
+                folder: FolderDestination(folder: { try destinationSettings.resolveFolder() })
+            ),
+            settings: settings,
+            destinationSettings: destinationSettings
         )
     }
 
@@ -48,11 +55,13 @@ final class ExportViewModel: ObservableObject {
         anchors: any AnchorStore,
         destination: any SyncDestination,
         settings: ServerSettings? = nil,
+        destinationSettings: DestinationSettings? = nil,
         batchSize: Int = SyncEngine.defaultBatchSize
     ) {
         self.healthKit = healthKit
         self.anchors = anchors
         self.settings = settings ?? ServerSettings()
+        self.destinationSettings = destinationSettings ?? DestinationSettings()
         self.engine = SyncEngine(
             healthKit: healthKit,
             anchors: anchors,
@@ -113,31 +122,62 @@ final class ExportViewModel: ObservableObject {
         self.statusMessage = "Export cancelled."
     }
 
-    // Saves the server settings. Anchors record what the current server has
-    // received, so pointing at a different server resets them and the next
-    // sync sends the full history there. Re-sending to the same server under
-    // a new address is harmless: it skips UUIDs it already has.
+    // Saves where syncs go. Anchors record what the current destination has
+    // received, so switching destinations, servers, or folders resets them
+    // and the next sync sends the full history to the new place. Re-sending
+    // to the same server under a new address is harmless: it skips UUIDs it
+    // already has.
     //
-    // Returns whether the server changed.
+    // `folderBookmark` is a newly picked folder, or nil to keep the saved
+    // one. Returns whether the destination changed.
     @discardableResult
-    func saveServerSettings(serverURL: String, token: String?) throws -> Bool {
+    func saveSettings(
+        kind: DestinationKind,
+        folderBookmark: Data?,
+        serverURL: String,
+        token: String?
+    ) throws -> Bool {
         guard !isExporting else { return false }
         let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let newURL = trimmed.isEmpty ? nil : try ServerSettings.validatedURL(trimmed)
-        let oldURL = try? settings.config().serverURL
-        let changed = newURL != oldURL
+        let newBookmark = folderBookmark ?? destinationSettings.folderBookmark
+        if kind == .folder, newBookmark == nil {
+            throw FolderDestinationError.noFolder
+        }
+
+        let oldKind = destinationSettings.kind
+        let changed: Bool
+        switch kind {
+        case .server:
+            changed = oldKind != .server || newURL != (try? settings.config().serverURL)
+        case .folder:
+            changed = oldKind != .folder
+                || !DestinationSettings.sameFolder(newBookmark, destinationSettings.folderBookmark)
+        }
+
         if changed {
             try anchors.reset()
-            self.statusMessage = "Server changed. Next sync will send your full history."
+            self.statusMessage = kind == oldKind && kind == .server
+                ? "Server changed. Next sync will send your full history."
+                : "Destination changed. Next sync will send your full history."
         }
         try settings.save(serverURL: trimmed, token: token)
+        destinationSettings.save(kind: kind, folderBookmark: folderBookmark)
         return changed
+    }
+
+    // Saves server settings and makes the server the destination.
+    @discardableResult
+    func saveServerSettings(serverURL: String, token: String?) throws -> Bool {
+        try saveSettings(kind: .server, folderBookmark: nil, serverURL: serverURL, token: token)
     }
 
     // The address a setup link would replace, or nil when the link points at
     // the server that's already configured (or none is).
     func serverReplaced(by link: SetupLink) -> String? {
-        guard let current = try? settings.config().serverURL, current != link.serverURL else { return nil }
+        guard destinationSettings.kind == .server,
+              let current = try? settings.config().serverURL,
+              current != link.serverURL else { return nil }
         return settings.serverURLString
     }
 

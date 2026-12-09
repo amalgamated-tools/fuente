@@ -76,7 +76,8 @@ struct SetupLinkViewModelTests {
         let settings = ServerSettings(defaults: defaults, tokens: InMemoryTokenStore())
         try settings.save(serverURL: serverURL, token: "old-token")
         return ExportViewModel(healthKit: ScriptedHealthKit(), anchors: anchors,
-                               destination: RecordingDestination(), settings: settings)
+                               destination: RecordingDestination(), settings: settings,
+                               destinationSettings: DestinationSettings(defaults: isolatedDefaults()))
     }
 
     private func link(_ server: String, token: String = "new-token") throws -> SetupLink {

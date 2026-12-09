@@ -161,7 +161,8 @@ struct ExportViewModelTests {
         try anchors.save(makeAnchor(), for: heartRateType.identifier)
         let viewModel = ExportViewModel(
             healthKit: ScriptedHealthKit(), anchors: anchors, destination: RecordingDestination(),
-            settings: try makeSettings(serverURL: "http://10.0.0.2:8080")
+            settings: try makeSettings(serverURL: "http://10.0.0.2:8080"),
+            destinationSettings: DestinationSettings(defaults: isolatedDefaults())
         )
 
         try viewModel.saveServerSettings(serverURL: "https://other.example", token: nil)
@@ -176,7 +177,8 @@ struct ExportViewModelTests {
         try anchors.save(makeAnchor(), for: heartRateType.identifier)
         let viewModel = ExportViewModel(
             healthKit: ScriptedHealthKit(), anchors: anchors, destination: RecordingDestination(),
-            settings: try makeSettings(serverURL: "http://10.0.0.2:8080")
+            settings: try makeSettings(serverURL: "http://10.0.0.2:8080"),
+            destinationSettings: DestinationSettings(defaults: isolatedDefaults())
         )
 
         // Same server written differently, plus a new token.
@@ -191,7 +193,8 @@ struct ExportViewModelTests {
         try anchors.save(makeAnchor(), for: heartRateType.identifier)
         let viewModel = ExportViewModel(
             healthKit: ScriptedHealthKit(), anchors: anchors, destination: RecordingDestination(),
-            settings: try makeSettings(serverURL: "http://10.0.0.2:8080")
+            settings: try makeSettings(serverURL: "http://10.0.0.2:8080"),
+            destinationSettings: DestinationSettings(defaults: isolatedDefaults())
         )
 
         #expect(throws: ServerSettingsError.invalidURL) {
