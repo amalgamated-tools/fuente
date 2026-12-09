@@ -225,19 +225,43 @@ struct MedicationMatchTests {
     let vitaminD = HealthRecordDetail.MedicationInfo(name: "Vitamin D", nickname: nil, form: "tablet")
     let iron = HealthRecordDetail.MedicationInfo(name: "Iron", nickname: "morning", form: "capsule")
 
-    @Test func pairsEachDoseWithItsMedication() throws {
+    @Test func pairsEachDoseWithItsMedication() async throws {
         let a = UUID(), b = UUID(), c = UUID()
-        let matched = try HealthRecordDetail.matchMedications(
-            doses: [(a, "d"), (b, "i"), (c, "d")],
-            medications: [("d", vitaminD), ("i", iron)]
-        )
-        #expect(matched == [a: vitaminD, b: iron, c: vitaminD])
+        var fetches = 0
+        let result = try await HealthRecordDetail.matchMedications(doses: [(a, "d"), (b, "i"), (c, "d")]) {
+            fetches += 1
+            return [("d", vitaminD), ("i", iron)]
+        }
+        #expect(result.matched == [a: vitaminD, b: iron, c: vitaminD])
+        #expect(result.unmatched.isEmpty)
+        #expect(fetches == 1)
     }
 
-    // Exporting it would leave a dose with no name that is never resent.
-    @Test func doseWithoutASharedMedicationThrows() {
-        #expect(throws: MedicationMatchError.medicationNotShared) {
-            try HealthRecordDetail.matchMedications(doses: [(UUID(), "gone")], medications: [("d", vitaminD)])
+    // Sharing changed between the dose and medication queries: the second
+    // fetch sees the medication, so the dose keeps its name.
+    @Test func refetchesOnceWhenADoseHasNoMatch() async throws {
+        let a = UUID()
+        var fetches = 0
+        let result = try await HealthRecordDetail.matchMedications(doses: [(a, "d")]) {
+            fetches += 1
+            return fetches == 1 ? [] : [("d", vitaminD)]
         }
+        #expect(result.matched == [a: vitaminD])
+        #expect(result.unmatched.isEmpty)
+        #expect(fetches == 2)
+    }
+
+    // A medication that's no longer shared must not hold back the others'
+    // doses, or the dose type would fail on every sync.
+    @Test func unsharedMedicationDoesNotBlockOtherDoses() async throws {
+        let shared = UUID(), gone = UUID()
+        var fetches = 0
+        let result = try await HealthRecordDetail.matchMedications(doses: [(shared, "d"), (gone, "gone")]) {
+            fetches += 1
+            return [("d", vitaminD)]
+        }
+        #expect(result.matched == [shared: vitaminD])
+        #expect(result.unmatched == [gone])
+        #expect(fetches == 2)
     }
 }

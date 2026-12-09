@@ -161,23 +161,28 @@ nonisolated enum HealthRecordDetail {
         )
     }
 
-    // Pairs each dose with its medication. A dose whose medication isn't
-    // in the shared list, for example one unshared between the two
-    // queries, throws instead of exporting a dose with no name: the type
-    // then retries next sync without saving its anchor.
+    // Pairs each dose with its medication. A dose with no match may be a
+    // race, sharing having changed between the dose query and the
+    // medication query, so the medications are fetched once more. A dose
+    // still unmatched after that belongs to a medication that's no longer
+    // shared or no longer exists. It's left out of the result and exported
+    // without a name, so one such dose never holds back the others.
     static func matchMedications<ID: Hashable>(
         doses: [(uuid: UUID, medication: ID)],
-        medications: [(id: ID, info: MedicationInfo)]
-    ) throws -> [UUID: MedicationInfo] {
-        let byID = Dictionary(medications.map { ($0.id, $0.info) }, uniquingKeysWith: { first, _ in first })
-        var matched: [UUID: MedicationInfo] = [:]
-        for dose in doses {
-            guard let info = byID[dose.medication] else {
-                throw MedicationMatchError.medicationNotShared
+        fetchMedications: () async throws -> [(id: ID, info: MedicationInfo)]
+    ) async throws -> (matched: [UUID: MedicationInfo], unmatched: [UUID]) {
+        func match(_ medications: [(id: ID, info: MedicationInfo)]) -> ([UUID: MedicationInfo], [UUID]) {
+            let byID = Dictionary(medications.map { ($0.id, $0.info) }, uniquingKeysWith: { first, _ in first })
+            var matched: [UUID: MedicationInfo] = [:]
+            var unmatched: [UUID] = []
+            for dose in doses {
+                if let info = byID[dose.medication] { matched[dose.uuid] = info } else { unmatched.append(dose.uuid) }
             }
-            matched[dose.uuid] = info
+            return (matched, unmatched)
         }
-        return matched
+        let first = match(try await fetchMedications())
+        if first.1.isEmpty { return first }
+        return match(try await fetchMedications())
     }
 
     static func medicationDose(from event: HKMedicationDoseEvent, medication: MedicationInfo?) -> Health_MedicationDose {
@@ -300,10 +305,3 @@ nonisolated enum HealthRecordDetail {
     static let conductionTypes: [Int: String] = [0: "air"]
 }
 
-enum MedicationMatchError: LocalizedError, Equatable {
-    case medicationNotShared
-
-    var errorDescription: String? {
-        "A medication dose's medication isn't shared with Fuente. Share it in Health → profile → Apps → Fuente, then sync again."
-    }
-}

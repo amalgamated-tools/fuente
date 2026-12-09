@@ -290,7 +290,8 @@ nonisolated struct FolderExportWriter {
     WorkoutRoute records hold the GPS points of a workout and the uuid of
     the workout they belong to. MedicationDose records hold one logged
     dose: the medication's name, whether it was taken or skipped, and the
-    amount. Both keep that data in `detail` too.
+    amount. The name is empty if the medication is no longer shared with
+    Fuente. Both keep that data in `detail` too.
     """
 }
 

@@ -56,7 +56,7 @@ The QR code contains your token, so don't share it or keep screenshots of it. Se
 
 Every sample keeps its source app, device, time zone and metadata.
 
-**Medications** are shared one at a time. iOS asks once when you first grant access. After that, choose which medications Fuente can read in **Health → your profile picture → Apps → Fuente**.
+**Medications** are shared one at a time. iOS asks once when you first grant access. After that, choose which medications Fuente can read in **Health → your profile picture → Apps → Fuente**. If you stop sharing a medication, any of its doses Fuente hasn't exported yet are exported without the medication's name.
 
 ## The folder format
 

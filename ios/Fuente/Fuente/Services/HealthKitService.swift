@@ -288,11 +288,15 @@ final class HealthKitService: HealthKitServiceProtocol {
             }
             let doses = result.addedSamples.compactMap { $0 as? HKMedicationDoseEvent }
             if !doses.isEmpty {
-                let medications = try await HKUserAnnotatedMedicationQueryDescriptor().result(for: healthStore)
-                let infos = try HealthRecordDetail.matchMedications(
-                    doses: doses.map { ($0.uuid, $0.medicationConceptIdentifier) },
-                    medications: medications.map { ($0.medication.identifier, HealthRecordDetail.medicationInfo(from: $0)) }
-                )
+                let (infos, unmatched) = try await HealthRecordDetail.matchMedications(
+                    doses: doses.map { ($0.uuid, $0.medicationConceptIdentifier) }
+                ) { [healthStore] in
+                    try await HKUserAnnotatedMedicationQueryDescriptor().result(for: healthStore)
+                        .map { ($0.medication.identifier, HealthRecordDetail.medicationInfo(from: $0)) }
+                }
+                if !unmatched.isEmpty {
+                    Self.logger.notice("Exporting \(unmatched.count) medication doses without a name: their medication isn't shared")
+                }
                 for dose in doses {
                     var detail = Health_RecordDetail()
                     detail.medicationDose = HealthRecordDetail.medicationDose(from: dose, medication: infos[dose.uuid])
