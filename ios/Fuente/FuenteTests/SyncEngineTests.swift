@@ -489,6 +489,27 @@ struct ServerDestinationTests {
         #expect(client.payloads.count == 3)
     }
 
+    // A server from #127 knows detail version 1 but not routes or doses, so
+    // it would store them with their detail dropped.
+    @Test func routesAndDosesNeedDetailVersionTwo() async throws {
+        let client = CapturingClient()
+        let destination = ServerDestination(client: client, userID: "tester")
+        var route = Health_HealthRecord()
+        route.detail.workoutRoute.workoutUuid = "w1"
+        var dose = Health_HealthRecord()
+        dose.detail.medicationDose.logStatus = "taken"
+
+        for record in [route, dose] {
+            let batch = SyncBatch(typeIdentifier: "t", records: [record], deletedUUIDs: [])
+            client.reply = #"{"inserted":1,"skipped":0,"deleted":0,"detail_version":1}"#
+            await #expect(throws: ServerDestinationError.detailNotAcknowledged) {
+                try await destination.deliver(batch)
+            }
+            client.reply = #"{"inserted":1,"skipped":0,"deleted":0,"detail_version":2}"#
+            try await destination.deliver(batch)
+        }
+    }
+
     @Test func deliversRecordsAndDeletionsAsOnePayload() async throws {
         let client = CapturingClient()
         let destination = ServerDestination(client: client, userID: "tester")
@@ -673,5 +694,14 @@ struct SyncEngineProfileTests {
         _ = await engine.sync(types: [HKObjectType.electrocardiogramType(), heartRateType])
 
         #expect(hk.limitsRequested == [SyncEngine.electrocardiogramBatchSize, SyncEngine.defaultBatchSize])
+    }
+
+    @Test func workoutRoutesUseSmallBatches() async {
+        let hk = ScriptedHealthKit()
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: RecordingDestination())
+
+        _ = await engine.sync(types: [HKSeriesType.workoutRoute(), heartRateType])
+
+        #expect(hk.limitsRequested == [SyncEngine.workoutRouteBatchSize, SyncEngine.defaultBatchSize])
     }
 }

@@ -3,11 +3,13 @@
 //  Fuente
 //
 //  Maps the sample kinds that don't fit value + unit (blood pressure, ECGs,
-//  audiograms, State of Mind) and the profile characteristics onto
+//  audiograms, State of Mind, workout routes, medication doses) and the
+//  profile characteristics onto
 //  Health_RecordDetail. Pure and deterministic, like HealthRecordMapper.
 //
 
 import Foundation
+import CoreLocation
 import HealthKit
 import SwiftProtobuf
 
@@ -111,6 +113,94 @@ nonisolated enum HealthRecordDetail {
         return detail
     }
 
+    static func workoutRoute(workoutUUID: UUID?, locations: [CLLocation]) -> Health_WorkoutRoute {
+        var detail = Health_WorkoutRoute()
+        detail.workoutUuid = workoutUUID?.uuidString ?? ""
+        detail.points = locations.map { location in
+            var point = Health_RoutePoint()
+            point.timestamp = location.timestamp.timeIntervalSince1970
+            point.latitude = location.coordinate.latitude
+            point.longitude = location.coordinate.longitude
+            point.altitudeM = location.altitude
+            point.horizontalAccuracyM = location.horizontalAccuracy
+            point.verticalAccuracyM = location.verticalAccuracy
+            point.speedMps = location.speed
+            point.speedAccuracyMps = location.speedAccuracy
+            point.courseDegrees = location.course
+            point.courseAccuracyDegrees = location.courseAccuracy
+            return point
+        }
+        return detail
+    }
+
+    // The workout a route was recorded during: the one overlapping it the
+    // most. HealthKit doesn't link a route back to its workout directly.
+    static func matchingWorkout(start: Date, end: Date, in workouts: [(uuid: UUID, start: Date, end: Date)]) -> UUID? {
+        var best: (uuid: UUID, overlap: TimeInterval)?
+        for workout in workouts {
+            let overlap = min(end, workout.end).timeIntervalSince(max(start, workout.start))
+            // A route with a single point has no duration, so touching counts.
+            guard overlap >= 0 else { continue }
+            if best == nil || overlap > best!.overlap { best = (workout.uuid, overlap) }
+        }
+        return best?.uuid
+    }
+
+    // The parts of HKUserAnnotatedMedication a dose record names.
+    struct MedicationInfo: Equatable {
+        var name: String
+        var nickname: String?
+        var form: String
+    }
+
+    static func medicationInfo(from medication: HKUserAnnotatedMedication) -> MedicationInfo {
+        MedicationInfo(
+            name: medication.medication.displayText,
+            nickname: medication.nickname,
+            form: medication.medication.generalForm.rawValue
+        )
+    }
+
+    static func medicationDose(from event: HKMedicationDoseEvent, medication: MedicationInfo?) -> Health_MedicationDose {
+        medicationDose(
+            logStatus: event.logStatus.rawValue,
+            scheduleType: event.scheduleType.rawValue,
+            scheduledDate: event.scheduledDate,
+            doseQuantity: event.doseQuantity,
+            scheduledDoseQuantity: event.scheduledDoseQuantity,
+            unit: event.unit.unitString,
+            medication: medication
+        )
+    }
+
+    // Split out because HKMedicationDoseEvent has no public initializer, so
+    // tests drive the mapping through this.
+    static func medicationDose(
+        logStatus: Int,
+        scheduleType: Int,
+        scheduledDate: Date?,
+        doseQuantity: Double?,
+        scheduledDoseQuantity: Double?,
+        unit: String,
+        medication: MedicationInfo?
+    ) -> Health_MedicationDose {
+        var detail = Health_MedicationDose()
+        if let medication {
+            detail.medicationName = medication.name
+            detail.medicationNickname = medication.nickname ?? ""
+            detail.form = medication.form
+        }
+        detail.logStatus = name(logStatus, in: doseLogStatuses)
+        detail.scheduleType = name(scheduleType, in: doseScheduleTypes)
+        if let scheduledDate {
+            detail.scheduledDate = Google_Protobuf_Timestamp(date: scheduledDate)
+        }
+        if let doseQuantity { detail.doseQuantity = doseQuantity }
+        if let scheduledDoseQuantity { detail.scheduledDoseQuantity = scheduledDoseQuantity }
+        detail.unit = unit
+        return detail
+    }
+
     // MARK: Profile
 
     // Raw HealthKit characteristic values; nil when unset or not shared.
@@ -181,6 +271,10 @@ nonisolated enum HealthRecordDetail {
     static let wheelchairUses: [Int: String] = [0: "notSet", 1: "no", 2: "yes"]
     // HKActivityMoveMode
     static let moveModes: [Int: String] = [1: "activeEnergy", 2: "appleMoveTime"]
+    // HKMedicationDoseEvent.LogStatus
+    static let doseLogStatuses: [Int: String] = [1: "notInteracted", 2: "notificationNotSent", 3: "snoozed", 4: "taken", 5: "skipped", 6: "notLogged"]
+    // HKMedicationDoseEvent.ScheduleType
+    static let doseScheduleTypes: [Int: String] = [1: "asNeeded", 2: "schedule"]
     // HKAudiogramSensitivityTestSide
     static let audiogramSides: [Int: String] = [0: "left", 1: "right"]
     // HKAudiogramConductionType

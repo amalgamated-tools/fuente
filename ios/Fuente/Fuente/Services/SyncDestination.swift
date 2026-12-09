@@ -69,18 +69,30 @@ struct ServerDestination: SyncDestination {
         // drop its detail. Don't advance past it until the server can keep
         // it; an upgraded server fills the detail in when the batch is
         // resent.
-        if batch.records.contains(where: \.hasDetail), !Self.acknowledgesDetail(reply) {
+        let required = batch.records.map(Self.requiredDetailVersion).max() ?? 0
+        if required > 0, Self.detailVersion(in: reply) < required {
             throw ServerDestinationError.detailNotAcknowledged
         }
     }
 
-    static func acknowledgesDetail(_ reply: String) -> Bool {
+    // The server detail_version that first stored each kind. A server
+    // without a kind in its generated code drops it while still replying
+    // with its older version, so each kind needs its own minimum.
+    static func requiredDetailVersion(_ record: Health_HealthRecord) -> Int {
+        switch record.detail.kind {
+        case nil: 0
+        case .bloodPressure, .electrocardiogram, .audiogram, .stateOfMind, .profile: 1
+        case .workoutRoute, .medicationDose: 2
+        }
+    }
+
+    // 0 when the reply has no detail_version, from a server before detail.
+    static func detailVersion(in reply: String) -> Int {
         struct Reply: Decodable {
             let detailVersion: Int
             enum CodingKeys: String, CodingKey { case detailVersion = "detail_version" }
         }
-        guard let reply = try? JSONDecoder().decode(Reply.self, from: Data(reply.utf8)) else { return false }
-        return reply.detailVersion >= 1
+        return (try? JSONDecoder().decode(Reply.self, from: Data(reply.utf8)))?.detailVersion ?? 0
     }
 
     static func acknowledgesDeletions(_ reply: String) -> Bool {

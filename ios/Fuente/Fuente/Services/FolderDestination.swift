@@ -145,7 +145,12 @@ nonisolated struct FolderExportWriter {
     // "HKQuantityTypeIdentifierHeartRate" -> "HeartRate". Used for folder
     // names and the "type" field, so it must stay stable across versions.
     static func typeName(for identifier: String) -> String {
-        if identifier == "HKWorkoutTypeIdentifier" { return "Workout" }
+        switch identifier {
+        case "HKWorkoutTypeIdentifier": return "Workout"
+        case "HKWorkoutRouteTypeIdentifier": return "WorkoutRoute"
+        case "HKMedicationDoseEventTypeIdentifierMedicationDoseEvent": return "MedicationDose"
+        default: break
+        }
         var name = identifier
         for prefix in [
             "HKQuantityTypeIdentifier", "HKCategoryTypeIdentifier", "HKCorrelationTypeIdentifier",
@@ -281,6 +286,11 @@ nonisolated struct FolderExportWriter {
     BloodPressureDiastolic), ECG classification and voltages in
     microvolts, hearing levels per frequency, or mood labels. Their
     `value` is 0.
+
+    WorkoutRoute records hold the GPS points of a workout and the uuid of
+    the workout they belong to. MedicationDose records hold one logged
+    dose: the medication's name, whether it was taken or skipped, and the
+    amount. Both keep that data in `detail` too.
     """
 }
 

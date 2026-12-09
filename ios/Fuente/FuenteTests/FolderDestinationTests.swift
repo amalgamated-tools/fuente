@@ -215,6 +215,32 @@ struct FolderExportWriterTests {
         #expect(reading["diastolicMmhg"] as? Double == 80)
     }
 
+    @Test func routesAndDosesAreWrittenInline() throws {
+        let writer = try makeWriter()
+        var route = record(uuid: "route", start: date("2026-12-01T08:00:00Z"), value: 0, unit: "",
+                           type: HKSeriesType.workoutRoute().identifier)
+        var point = Health_RoutePoint()
+        point.latitude = 40.5
+        route.detail.workoutRoute.workoutUuid = "w1"
+        route.detail.workoutRoute.points = [point]
+        var dose = record(uuid: "dose", start: date("2026-12-02T08:00:00Z"), value: 0, unit: "",
+                          type: HKObjectType.medicationDoseEventType().identifier)
+        dose.detail.medicationDose.medicationName = "Vitamin D3"
+        dose.detail.medicationDose.logStatus = "taken"
+
+        try writer.write(SyncBatch(typeIdentifier: route.type, records: [route], deletedUUIDs: []))
+        try writer.write(SyncBatch(typeIdentifier: dose.type, records: [dose], deletedUUIDs: []))
+
+        let routeLine = try #require(try readLines(writer.baseURL.appending(path: "WorkoutRoute/2026-12.jsonl")).first)
+        let routeDetail = try #require((routeLine["detail"] as? [String: Any])?["workoutRoute"] as? [String: Any])
+        #expect(routeDetail["workoutUuid"] as? String == "w1")
+        #expect((routeDetail["points"] as? [[String: Any]])?.first?["latitude"] as? Double == 40.5)
+        let doseLine = try #require(try readLines(writer.baseURL.appending(path: "MedicationDose/2026-12.jsonl")).first)
+        let doseDetail = try #require((doseLine["detail"] as? [String: Any])?["medicationDose"] as? [String: Any])
+        #expect(doseDetail["medicationName"] as? String == "Vitamin D3")
+        #expect(doseDetail["logStatus"] as? String == "taken")
+    }
+
     @Test func plainSamplesHaveNoDetail() throws {
         let writer = try makeWriter()
         try writer.write(SyncBatch(typeIdentifier: heartRateID, records: [record(start: date("2026-12-01T08:00:00Z"))], deletedUUIDs: []))
@@ -262,6 +288,8 @@ struct FolderExportWriterTests {
         #expect(FolderExportWriter.typeName(for: HKObjectType.electrocardiogramType().identifier) == "Electrocardiogram")
         #expect(FolderExportWriter.typeName(for: HKObjectType.audiogramSampleType().identifier) == "Audiogram")
         #expect(FolderExportWriter.typeName(for: HKObjectType.stateOfMindType().identifier) == "StateOfMind")
+        #expect(FolderExportWriter.typeName(for: HKSeriesType.workoutRoute().identifier) == "WorkoutRoute")
+        #expect(FolderExportWriter.typeName(for: HKObjectType.medicationDoseEventType().identifier) == "MedicationDose")
         #expect(FolderExportWriter.typeName(for: "Odd/Name:Here") == "Odd_Name_Here")
     }
 }

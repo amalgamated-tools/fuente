@@ -39,8 +39,8 @@ message HealthRecord {
   Workout workout = 12;
 
   // Data for kinds that don't fit value + unit: paired blood pressure,
-  // ECGs, audiograms, State of Mind and the profile. Unset for quantity,
-  // category and workout samples.
+  // ECGs, audiograms, State of Mind, workout routes, medication doses and
+  // the profile. Unset for quantity, category and workout samples.
   RecordDetail detail = 13;
 }
 
@@ -51,6 +51,8 @@ message RecordDetail {
     Audiogram audiogram = 3;
     StateOfMind state_of_mind = 4;
     Profile profile = 5;
+    WorkoutRoute workout_route = 6;
+    MedicationDose medication_dose = 7;
   }
 }
 
@@ -113,6 +115,43 @@ message Profile {
   string fitzpatrick_skin_type = 4;  // "I" through "VI"
   string wheelchair_use = 5;
   string activity_move_mode = 6;
+}
+
+// Mirrors HKWorkoutRoute: the GPS track recorded during a workout.
+message WorkoutRoute {
+  // The workout this route was recorded during, matched by time. Empty when
+  // no workout overlaps the route.
+  string workout_uuid = 1;
+  repeated RoutePoint points = 2;
+}
+
+// Mirrors CLLocation. Accuracy is in meters; a negative value means the
+// matching measurement is invalid, as in Core Location.
+message RoutePoint {
+  double timestamp = 1;  // seconds since 1970-01-01T00:00:00Z
+  double latitude = 2;
+  double longitude = 3;
+  double altitude_m = 4;
+  double horizontal_accuracy_m = 5;
+  double vertical_accuracy_m = 6;
+  double speed_mps = 7;
+  double speed_accuracy_mps = 8;
+  double course_degrees = 9;
+  double course_accuracy_degrees = 10;
+}
+
+// Mirrors HKMedicationDoseEvent, with the medication's name joined in.
+// Enum fields hold lowerCamel case names, e.g. "taken" or "asNeeded".
+message MedicationDose {
+  string medication_name = 1;      // HKMedicationConcept.displayText
+  string medication_nickname = 2;  // set by the person in Health, if any
+  string form = 3;                 // e.g. "tablet"
+  string log_status = 4;           // "taken", "skipped", "snoozed", ...
+  string schedule_type = 5;        // "asNeeded" or "schedule"
+  google.protobuf.Timestamp scheduled_date = 6;
+  optional double dose_quantity = 7;
+  optional double scheduled_dose_quantity = 8;
+  string unit = 9;
 }
 
 // Mirrors HKSourceRevision: the originating app/source and its versions.

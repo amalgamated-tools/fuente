@@ -53,6 +53,8 @@ struct SettingsView: View {
                     serverSections
                 }
 
+                medicationsSection
+
                 if let errorMessage {
                     Section {
                         Text(errorMessage).foregroundColor(.red)
@@ -76,6 +78,18 @@ struct SettingsView: View {
                 serverURL = settings.serverURLString
                 kind = destination.kind
             }
+        }
+    }
+
+    // iOS shows its medication picker once, on the first sync. After that,
+    // sharing is changed per medication in the Health app.
+    private var medicationsSection: some View {
+        Section {
+            Text("To choose which medications Fuente exports, open Health, tap your profile picture, then Apps → Fuente.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } header: {
+            Text("Medications")
         }
     }
 

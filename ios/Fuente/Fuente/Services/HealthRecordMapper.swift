@@ -29,7 +29,9 @@ enum HealthRecordMapper {
     // `nonisolated` so callers can run the (pure, deterministic) mapping off
     // the main actor; the project defaults every declaration to `@MainActor`.
     // `voltages` are an ECG's measurements, fetched by a separate query.
-    nonisolated static func record(from sample: HKSample, voltages: [Float] = []) -> Health_HealthRecord? {
+    // `detail` is a route's or dose's detail, which also needs other
+    // queries; those samples are skipped without it.
+    nonisolated static func record(from sample: HKSample, voltages: [Float] = [], detail: Health_RecordDetail? = nil) -> Health_HealthRecord? {
         var record = Health_HealthRecord()
         record.type = sample.sampleType.identifier
         record.uuid = sample.uuid.uuidString
@@ -87,6 +89,10 @@ enum HealthRecordMapper {
             return record
         } else if let stateOfMind = sample as? HKStateOfMind {
             record.detail.stateOfMind = HealthRecordDetail.stateOfMind(from: stateOfMind)
+            return record
+        } else if sample is HKWorkoutRoute || sample is HKMedicationDoseEvent {
+            guard let detail else { return nil }
+            record.detail = detail
             return record
         }
 

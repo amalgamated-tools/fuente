@@ -7,6 +7,7 @@
 //  store. Contains no UI state and no knowledge of the wire format.
 //
 
+import CoreLocation
 import Foundation
 import HealthKit
 
@@ -17,6 +18,9 @@ struct SampleChanges {
     let newAnchor: HKQueryAnchor
     // Voltage measurements for each added ECG, in microvolts.
     var voltages: [UUID: [Float]] = [:]
+    // Detail for added workout routes and medication doses, which need
+    // their own queries: route points and the medication's name.
+    var details: [UUID: Health_RecordDetail] = [:]
 }
 
 protocol HealthKitServiceProtocol {
@@ -180,17 +184,20 @@ final class HealthKitService: HealthKitServiceProtocol {
         types.insert(HKObjectType.electrocardiogramType())
         types.insert(HKObjectType.audiogramSampleType())
         types.insert(HKObjectType.stateOfMindType())
+        types.insert(HKSeriesType.workoutRoute())
         return types
     }
 
     // Blood pressure readings are correlations. Read access comes from the
     // systolic and diastolic types; requesting the correlation itself
-    // crashes, so it's only synced, never requested.
+    // crashes, so it's only synced, never requested. Medication doses are
+    // shared per medication, through the picker in requestAuthorization.
     var typesToSync: [HKSampleType] {
         var types = Array(typesToRead)
         if let bloodPressure = HKCorrelationType.correlationType(forIdentifier: .bloodPressure) {
             types.append(bloodPressure)
         }
+        types.append(HKObjectType.medicationDoseEventType())
         return types.sorted { $0.identifier < $1.identifier }
     }
 
@@ -207,6 +214,12 @@ final class HealthKitService: HealthKitServiceProtocol {
             throw HealthKitServiceError.healthDataUnavailable
         }
         try await healthStore.requestAuthorization(toShare: [], read: Set<HKObjectType>(typesToRead).union(characteristicTypes))
+        // iOS shows the medication picker only the first time. After that
+        // it returns at once, and the person shares each new medication
+        // from the Health app, where it also offers to when one is added.
+        try await healthStore.requestPerObjectReadAuthorization(
+            for: HKObjectType.userAnnotatedMedicationType(), predicate: nil
+        )
     }
 
     func fetchProfile() async throws -> Health_HealthRecord? {
@@ -256,15 +269,57 @@ final class HealthKitService: HealthKitServiceProtocol {
             for case let ecg as HKElectrocardiogram in result.addedSamples {
                 voltages[ecg.uuid] = try await voltageMeasurements(of: ecg)
             }
+            var details: [UUID: Health_RecordDetail] = [:]
+            for case let route as HKWorkoutRoute in result.addedSamples {
+                var detail = Health_RecordDetail()
+                detail.workoutRoute = HealthRecordDetail.workoutRoute(
+                    workoutUUID: try await workout(containing: route),
+                    locations: try await locations(of: route)
+                )
+                details[route.uuid] = detail
+            }
+            let doses = result.addedSamples.compactMap { $0 as? HKMedicationDoseEvent }
+            if !doses.isEmpty {
+                let medications = try await HKUserAnnotatedMedicationQueryDescriptor().result(for: healthStore)
+                for dose in doses {
+                    let medication = medications.first { $0.medication.identifier == dose.medicationConceptIdentifier }
+                    var detail = Health_RecordDetail()
+                    detail.medicationDose = HealthRecordDetail.medicationDose(
+                        from: dose, medication: medication.map(HealthRecordDetail.medicationInfo)
+                    )
+                    details[dose.uuid] = detail
+                }
+            }
             return SampleChanges(
                 added: result.addedSamples,
                 deletedUUIDs: result.deletedObjects.map(\.uuid),
                 newAnchor: result.newAnchor,
-                voltages: voltages
+                voltages: voltages,
+                details: details
             )
         } catch {
             throw HealthKitServiceError.queryFailed(type: sampleType.identifier, underlying: error)
         }
+    }
+
+    private func locations(of route: HKWorkoutRoute) async throws -> [CLLocation] {
+        var locations: [CLLocation] = []
+        locations.reserveCapacity(route.count)
+        for try await location in HKWorkoutRouteQueryDescriptor(route).results(for: healthStore) {
+            locations.append(location)
+        }
+        return locations
+    }
+
+    private func workout(containing route: HKWorkoutRoute) async throws -> UUID? {
+        let workouts = try await HKSampleQueryDescriptor(
+            predicates: [.workout(HKQuery.predicateForSamples(withStart: route.startDate, end: route.endDate))],
+            sortDescriptors: []
+        ).result(for: healthStore)
+        return HealthRecordDetail.matchingWorkout(
+            start: route.startDate, end: route.endDate,
+            in: workouts.map { ($0.uuid, $0.startDate, $0.endDate) }
+        )
     }
 
     private func voltageMeasurements(of ecg: HKElectrocardiogram) async throws -> [Float] {

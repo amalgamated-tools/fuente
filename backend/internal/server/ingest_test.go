@@ -349,6 +349,45 @@ func TestStreamHealthData_StoresDetailAsJSON(t *testing.T) {
 	}
 }
 
+func TestStreamHealthData_StoresRouteAndMedicationDetail(t *testing.T) {
+	h, sqlDB := setupTestHandlerWithDB(t)
+
+	dose := 2.0
+	resp := postPayload(t, h, &pb.HealthExportPayload{Records: []*pb.HealthRecord{
+		{
+			Uuid: "route", Type: "HKWorkoutRouteTypeIdentifier",
+			Detail: &pb.RecordDetail{Kind: &pb.RecordDetail_WorkoutRoute{WorkoutRoute: &pb.WorkoutRoute{
+				WorkoutUuid: "w1",
+				Points:      []*pb.RoutePoint{{Timestamp: 1, Latitude: 40.5, Longitude: -74.25}},
+			}}},
+		},
+		{
+			Uuid: "dose", Type: "HKMedicationDoseEventTypeIdentifierMedicationDoseEvent",
+			Detail: &pb.RecordDetail{Kind: &pb.RecordDetail_MedicationDose{MedicationDose: &pb.MedicationDose{
+				MedicationName: "Vitamin D", LogStatus: "taken", DoseQuantity: &dose,
+			}}},
+		},
+	}})
+	// The app needs version 2 before it marks routes and doses as synced.
+	if resp["detail_version"] != 2 {
+		t.Fatalf("expected detail_version 2, got %v", resp)
+	}
+
+	read := func(uuid string) string {
+		var detail string
+		if err := sqlDB.QueryRow("SELECT detail FROM health_records WHERE uuid = ?", uuid).Scan(&detail); err != nil {
+			t.Fatal(err)
+		}
+		return detail
+	}
+	if got := read("route"); !strings.Contains(got, `"workoutUuid":"w1"`) || !strings.Contains(got, `"latitude":40.5`) {
+		t.Fatalf("unexpected route detail: %s", got)
+	}
+	if got := read("dose"); !strings.Contains(got, `"medicationName":"Vitamin D"`) || !strings.Contains(got, `"doseQuantity":2`) {
+		t.Fatalf("unexpected dose detail: %s", got)
+	}
+}
+
 func TestStreamHealthData_ReplacesProfile(t *testing.T) {
 	h, sqlDB := setupTestHandlerWithDB(t)
 

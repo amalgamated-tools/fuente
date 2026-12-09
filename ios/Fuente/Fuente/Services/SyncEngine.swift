@@ -46,8 +46,13 @@ final class SyncEngine {
     // upload or file write to a few megabytes.
     static let electrocardiogramBatchSize = 25
 
+    // A route has a point per second or so, ~300 KB for an hour's run.
+    static let workoutRouteBatchSize = 25
+
     static func batchSize(for type: HKSampleType, default size: Int) -> Int {
-        type is HKElectrocardiogramType ? min(size, electrocardiogramBatchSize) : size
+        if type is HKElectrocardiogramType { return min(size, electrocardiogramBatchSize) }
+        if type.identifier == HKSeriesType.workoutRoute().identifier { return min(size, workoutRouteBatchSize) }
+        return size
     }
 
     let healthKit: any HealthKitServiceProtocol
@@ -222,8 +227,11 @@ final class SyncEngine {
                 // Map off the main actor so a large batch doesn't stall the UI.
                 let added = changes.added
                 let voltages = changes.voltages
+                let details = changes.details
                 let records = await Task.detached(priority: .userInitiated) {
-                    added.compactMap { HealthRecordMapper.record(from: $0, voltages: voltages[$0.uuid] ?? []) }
+                    added.compactMap {
+                        HealthRecordMapper.record(from: $0, voltages: voltages[$0.uuid] ?? [], detail: details[$0.uuid])
+                    }
                 }.value
                 let deleted = changes.deletedUUIDs.map(\.uuidString)
 

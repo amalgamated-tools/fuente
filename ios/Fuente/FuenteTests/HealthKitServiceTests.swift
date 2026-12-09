@@ -38,12 +38,13 @@ struct HealthKitServiceTests {
             HKCategoryType.categoryType(forIdentifier: $0)
         }
 
-        // Workouts, ECGs, audiograms and State of Mind are always added
+        // Workouts, routes, ECGs, audiograms and State of Mind are always added
         // alongside the resolvable quantity and category types, with no
         // overlap between the groups.
         let special: [HKSampleType] = [
             HKObjectType.workoutType(), HKObjectType.electrocardiogramType(),
-            HKObjectType.audiogramSampleType(), HKObjectType.stateOfMindType()
+            HKObjectType.audiogramSampleType(), HKObjectType.stateOfMindType(),
+            HKSeriesType.workoutRoute()
         ]
         for type in special {
             #expect(types.contains(type))
@@ -98,13 +99,17 @@ struct HealthKitServiceTests {
 
     // The blood pressure correlation can't be requested (doing so crashes),
     // so it's synced but never part of the authorization request.
-    @Test func bloodPressureIsSyncedButNotRequested() {
+    // Medication doses are shared per medication, through iOS's picker,
+    // so they're synced but not in the main request either.
+    @Test func bloodPressureAndMedicationsAreSyncedButNotRequested() {
         let service = HealthKitService()
         let bloodPressure = HKCorrelationType(.bloodPressure)
+        let doses = HKObjectType.medicationDoseEventType()
 
         #expect(!service.typesToRead.contains(bloodPressure))
-        #expect(service.typesToSync.contains(bloodPressure))
-        #expect(Set(service.typesToSync) == service.typesToRead.union([bloodPressure]))
+        #expect(!service.typesToRead.contains(doses))
+        #expect(service.typesToRead.contains(HKSeriesType.workoutRoute()))
+        #expect(Set(service.typesToSync) == service.typesToRead.union([bloodPressure, doses]))
         #expect(service.typesToSync.map(\.identifier) == service.typesToSync.map(\.identifier).sorted())
     }
 }

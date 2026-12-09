@@ -123,8 +123,8 @@ nonisolated struct Health_HealthRecord: @unchecked Sendable {
   mutating func clearWorkout() {_uniqueStorage()._workout = nil}
 
   /// Data for kinds that don't fit value + unit: paired blood pressure,
-  /// ECGs, audiograms, State of Mind and the profile. Unset for quantity,
-  /// category and workout samples.
+  /// ECGs, audiograms, State of Mind, workout routes, medication doses and
+  /// the profile. Unset for quantity, category and workout samples.
   var detail: Health_RecordDetail {
     get {_storage._detail ?? Health_RecordDetail()}
     set {_uniqueStorage()._detail = newValue}
@@ -188,6 +188,22 @@ nonisolated struct Health_RecordDetail: Sendable {
     set {kind = .profile(newValue)}
   }
 
+  var workoutRoute: Health_WorkoutRoute {
+    get {
+      if case .workoutRoute(let v)? = kind {return v}
+      return Health_WorkoutRoute()
+    }
+    set {kind = .workoutRoute(newValue)}
+  }
+
+  var medicationDose: Health_MedicationDose {
+    get {
+      if case .medicationDose(let v)? = kind {return v}
+      return Health_MedicationDose()
+    }
+    set {kind = .medicationDose(newValue)}
+  }
+
   var unknownFields = SwiftProtobuf.UnknownStorage()
 
   nonisolated enum OneOf_Kind: Equatable, Sendable {
@@ -196,6 +212,8 @@ nonisolated struct Health_RecordDetail: Sendable {
     case audiogram(Health_Audiogram)
     case stateOfMind(Health_StateOfMind)
     case profile(Health_Profile)
+    case workoutRoute(Health_WorkoutRoute)
+    case medicationDose(Health_MedicationDose)
 
   }
 
@@ -364,6 +382,116 @@ nonisolated struct Health_Profile: Sendable {
   var unknownFields = SwiftProtobuf.UnknownStorage()
 
   init() {}
+}
+
+/// Mirrors HKWorkoutRoute: the GPS track recorded during a workout.
+nonisolated struct Health_WorkoutRoute: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// The workout this route was recorded during, matched by time. Empty when
+  /// no workout overlaps the route.
+  var workoutUuid: String = String()
+
+  var points: [Health_RoutePoint] = []
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  init() {}
+}
+
+/// Mirrors CLLocation. Accuracy is in meters; a negative value means the
+/// matching measurement is invalid, as in Core Location.
+nonisolated struct Health_RoutePoint: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// seconds since 1970-01-01T00:00:00Z
+  var timestamp: Double = 0
+
+  var latitude: Double = 0
+
+  var longitude: Double = 0
+
+  var altitudeM: Double = 0
+
+  var horizontalAccuracyM: Double = 0
+
+  var verticalAccuracyM: Double = 0
+
+  var speedMps: Double = 0
+
+  var speedAccuracyMps: Double = 0
+
+  var courseDegrees: Double = 0
+
+  var courseAccuracyDegrees: Double = 0
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  init() {}
+}
+
+/// Mirrors HKMedicationDoseEvent, with the medication's name joined in.
+/// Enum fields hold lowerCamel case names, e.g. "taken" or "asNeeded".
+nonisolated struct Health_MedicationDose: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// HKMedicationConcept.displayText
+  var medicationName: String = String()
+
+  /// set by the person in Health, if any
+  var medicationNickname: String = String()
+
+  /// e.g. "tablet"
+  var form: String = String()
+
+  /// "taken", "skipped", "snoozed", ...
+  var logStatus: String = String()
+
+  /// "asNeeded" or "schedule"
+  var scheduleType: String = String()
+
+  var scheduledDate: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_scheduledDate ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_scheduledDate = newValue}
+  }
+  /// Returns true if `scheduledDate` has been explicitly set.
+  var hasScheduledDate: Bool {self._scheduledDate != nil}
+  /// Clears the value of `scheduledDate`. Subsequent reads from it will return its default value.
+  mutating func clearScheduledDate() {self._scheduledDate = nil}
+
+  var doseQuantity: Double {
+    get {_doseQuantity ?? 0}
+    set {_doseQuantity = newValue}
+  }
+  /// Returns true if `doseQuantity` has been explicitly set.
+  var hasDoseQuantity: Bool {self._doseQuantity != nil}
+  /// Clears the value of `doseQuantity`. Subsequent reads from it will return its default value.
+  mutating func clearDoseQuantity() {self._doseQuantity = nil}
+
+  var scheduledDoseQuantity: Double {
+    get {_scheduledDoseQuantity ?? 0}
+    set {_scheduledDoseQuantity = newValue}
+  }
+  /// Returns true if `scheduledDoseQuantity` has been explicitly set.
+  var hasScheduledDoseQuantity: Bool {self._scheduledDoseQuantity != nil}
+  /// Clears the value of `scheduledDoseQuantity`. Subsequent reads from it will return its default value.
+  mutating func clearScheduledDoseQuantity() {self._scheduledDoseQuantity = nil}
+
+  var unit: String = String()
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  init() {}
+
+  fileprivate var _scheduledDate: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+  fileprivate var _doseQuantity: Double? = nil
+  fileprivate var _scheduledDoseQuantity: Double? = nil
 }
 
 /// Mirrors HKSourceRevision: the originating app/source and its versions.
@@ -656,7 +784,7 @@ nonisolated extension Health_HealthRecord: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Health_RecordDetail: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".RecordDetail"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}blood_pressure\0\u{1}electrocardiogram\0\u{1}audiogram\0\u{3}state_of_mind\0\u{1}profile\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}blood_pressure\0\u{1}electrocardiogram\0\u{1}audiogram\0\u{3}state_of_mind\0\u{1}profile\0\u{3}workout_route\0\u{3}medication_dose\0")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -729,6 +857,32 @@ nonisolated extension Health_RecordDetail: SwiftProtobuf.Message, SwiftProtobuf.
           self.kind = .profile(v)
         }
       }()
+      case 6: try {
+        var v: Health_WorkoutRoute?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .workoutRoute(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .workoutRoute(v)
+        }
+      }()
+      case 7: try {
+        var v: Health_MedicationDose?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .medicationDose(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .medicationDose(v)
+        }
+      }()
       default: break
       }
     }
@@ -759,6 +913,14 @@ nonisolated extension Health_RecordDetail: SwiftProtobuf.Message, SwiftProtobuf.
     case .profile?: try {
       guard case .profile(let v)? = self.kind else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    }()
+    case .workoutRoute?: try {
+      guard case .workoutRoute(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+    }()
+    case .medicationDose?: try {
+      guard case .medicationDose(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
     }()
     case nil: break
     }
@@ -1096,6 +1258,190 @@ nonisolated extension Health_Profile: SwiftProtobuf.Message, SwiftProtobuf._Mess
     if lhs.fitzpatrickSkinType != rhs.fitzpatrickSkinType {return false}
     if lhs.wheelchairUse != rhs.wheelchairUse {return false}
     if lhs.activityMoveMode != rhs.activityMoveMode {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Health_WorkoutRoute: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".WorkoutRoute"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}workout_uuid\0\u{1}points\0")
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.workoutUuid) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.points) }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.workoutUuid.isEmpty {
+      try visitor.visitSingularStringField(value: self.workoutUuid, fieldNumber: 1)
+    }
+    if !self.points.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.points, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Health_WorkoutRoute, rhs: Health_WorkoutRoute) -> Bool {
+    if lhs.workoutUuid != rhs.workoutUuid {return false}
+    if lhs.points != rhs.points {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Health_RoutePoint: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".RoutePoint"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}timestamp\0\u{1}latitude\0\u{1}longitude\0\u{3}altitude_m\0\u{3}horizontal_accuracy_m\0\u{3}vertical_accuracy_m\0\u{3}speed_mps\0\u{3}speed_accuracy_mps\0\u{3}course_degrees\0\u{3}course_accuracy_degrees\0")
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularDoubleField(value: &self.timestamp) }()
+      case 2: try { try decoder.decodeSingularDoubleField(value: &self.latitude) }()
+      case 3: try { try decoder.decodeSingularDoubleField(value: &self.longitude) }()
+      case 4: try { try decoder.decodeSingularDoubleField(value: &self.altitudeM) }()
+      case 5: try { try decoder.decodeSingularDoubleField(value: &self.horizontalAccuracyM) }()
+      case 6: try { try decoder.decodeSingularDoubleField(value: &self.verticalAccuracyM) }()
+      case 7: try { try decoder.decodeSingularDoubleField(value: &self.speedMps) }()
+      case 8: try { try decoder.decodeSingularDoubleField(value: &self.speedAccuracyMps) }()
+      case 9: try { try decoder.decodeSingularDoubleField(value: &self.courseDegrees) }()
+      case 10: try { try decoder.decodeSingularDoubleField(value: &self.courseAccuracyDegrees) }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.timestamp.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.timestamp, fieldNumber: 1)
+    }
+    if self.latitude.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.latitude, fieldNumber: 2)
+    }
+    if self.longitude.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.longitude, fieldNumber: 3)
+    }
+    if self.altitudeM.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.altitudeM, fieldNumber: 4)
+    }
+    if self.horizontalAccuracyM.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.horizontalAccuracyM, fieldNumber: 5)
+    }
+    if self.verticalAccuracyM.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.verticalAccuracyM, fieldNumber: 6)
+    }
+    if self.speedMps.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.speedMps, fieldNumber: 7)
+    }
+    if self.speedAccuracyMps.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.speedAccuracyMps, fieldNumber: 8)
+    }
+    if self.courseDegrees.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.courseDegrees, fieldNumber: 9)
+    }
+    if self.courseAccuracyDegrees.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.courseAccuracyDegrees, fieldNumber: 10)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Health_RoutePoint, rhs: Health_RoutePoint) -> Bool {
+    if lhs.timestamp != rhs.timestamp {return false}
+    if lhs.latitude != rhs.latitude {return false}
+    if lhs.longitude != rhs.longitude {return false}
+    if lhs.altitudeM != rhs.altitudeM {return false}
+    if lhs.horizontalAccuracyM != rhs.horizontalAccuracyM {return false}
+    if lhs.verticalAccuracyM != rhs.verticalAccuracyM {return false}
+    if lhs.speedMps != rhs.speedMps {return false}
+    if lhs.speedAccuracyMps != rhs.speedAccuracyMps {return false}
+    if lhs.courseDegrees != rhs.courseDegrees {return false}
+    if lhs.courseAccuracyDegrees != rhs.courseAccuracyDegrees {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Health_MedicationDose: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".MedicationDose"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}medication_name\0\u{3}medication_nickname\0\u{1}form\0\u{3}log_status\0\u{3}schedule_type\0\u{3}scheduled_date\0\u{3}dose_quantity\0\u{3}scheduled_dose_quantity\0\u{1}unit\0")
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.medicationName) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.medicationNickname) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.form) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.logStatus) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.scheduleType) }()
+      case 6: try { try decoder.decodeSingularMessageField(value: &self._scheduledDate) }()
+      case 7: try { try decoder.decodeSingularDoubleField(value: &self._doseQuantity) }()
+      case 8: try { try decoder.decodeSingularDoubleField(value: &self._scheduledDoseQuantity) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.unit) }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.medicationName.isEmpty {
+      try visitor.visitSingularStringField(value: self.medicationName, fieldNumber: 1)
+    }
+    if !self.medicationNickname.isEmpty {
+      try visitor.visitSingularStringField(value: self.medicationNickname, fieldNumber: 2)
+    }
+    if !self.form.isEmpty {
+      try visitor.visitSingularStringField(value: self.form, fieldNumber: 3)
+    }
+    if !self.logStatus.isEmpty {
+      try visitor.visitSingularStringField(value: self.logStatus, fieldNumber: 4)
+    }
+    if !self.scheduleType.isEmpty {
+      try visitor.visitSingularStringField(value: self.scheduleType, fieldNumber: 5)
+    }
+    try { if let v = self._scheduledDate {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+    } }()
+    try { if let v = self._doseQuantity {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 7)
+    } }()
+    try { if let v = self._scheduledDoseQuantity {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 8)
+    } }()
+    if !self.unit.isEmpty {
+      try visitor.visitSingularStringField(value: self.unit, fieldNumber: 9)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Health_MedicationDose, rhs: Health_MedicationDose) -> Bool {
+    if lhs.medicationName != rhs.medicationName {return false}
+    if lhs.medicationNickname != rhs.medicationNickname {return false}
+    if lhs.form != rhs.form {return false}
+    if lhs.logStatus != rhs.logStatus {return false}
+    if lhs.scheduleType != rhs.scheduleType {return false}
+    if lhs._scheduledDate != rhs._scheduledDate {return false}
+    if lhs._doseQuantity != rhs._doseQuantity {return false}
+    if lhs._scheduledDoseQuantity != rhs._scheduledDoseQuantity {return false}
+    if lhs.unit != rhs.unit {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

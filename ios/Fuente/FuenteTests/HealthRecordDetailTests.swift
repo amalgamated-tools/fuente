@@ -3,6 +3,7 @@
 //  FuenteTests
 //
 
+import CoreLocation
 import Foundation
 import HealthKit
 import SwiftProtobuf
@@ -124,6 +125,75 @@ struct HealthRecordDetailTests {
         #expect(profile.activityMoveMode == "")
     }
 
+    @Test func workoutRouteKeepsEveryLocationField() throws {
+        let workout = UUID()
+        let location = CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: 40.5, longitude: -74.25),
+            altitude: 12, horizontalAccuracy: 5, verticalAccuracy: 3,
+            course: 90, courseAccuracy: 10, speed: 2.5, speedAccuracy: 0.5,
+            timestamp: Date(timeIntervalSince1970: 1_000)
+        )
+
+        let route = HealthRecordDetail.workoutRoute(workoutUUID: workout, locations: [location])
+
+        #expect(route.workoutUuid == workout.uuidString)
+        let point = try #require(route.points.first)
+        #expect(point.timestamp == 1_000)
+        #expect(point.latitude == 40.5 && point.longitude == -74.25)
+        #expect(point.altitudeM == 12)
+        #expect(point.horizontalAccuracyM == 5 && point.verticalAccuracyM == 3)
+        #expect(point.speedMps == 2.5 && point.speedAccuracyMps == 0.5)
+        #expect(point.courseDegrees == 90 && point.courseAccuracyDegrees == 10)
+        #expect(HealthRecordDetail.workoutRoute(workoutUUID: nil, locations: []).workoutUuid == "")
+    }
+
+    @Test func routeMatchesTheWorkoutItOverlapsMost() {
+        let t = { (s: TimeInterval) in Date(timeIntervalSince1970: s) }
+        let brief = UUID(), main = UUID(), elsewhere = UUID()
+        let workouts = [(uuid: brief, start: t(0), end: t(150)),
+                        (uuid: main, start: t(100), end: t(1_000)),
+                        (uuid: elsewhere, start: t(5_000), end: t(6_000))]
+
+        #expect(HealthRecordDetail.matchingWorkout(start: t(120), end: t(900), in: workouts) == main)
+        // A single-point route has no duration but still sits in its workout.
+        #expect(HealthRecordDetail.matchingWorkout(start: t(5_500), end: t(5_500), in: workouts) == elsewhere)
+        #expect(HealthRecordDetail.matchingWorkout(start: t(2_000), end: t(3_000), in: workouts) == nil)
+    }
+
+    @Test func medicationDoseNamesTheMedicationAndStatus() {
+        let scheduled = Date(timeIntervalSince1970: 2_000)
+        let dose = HealthRecordDetail.medicationDose(
+            logStatus: HKMedicationDoseEvent.LogStatus.taken.rawValue,
+            scheduleType: HKMedicationDoseEvent.ScheduleType.schedule.rawValue,
+            scheduledDate: scheduled, doseQuantity: 2, scheduledDoseQuantity: 1, unit: "count",
+            medication: .init(name: "Vitamin D3", nickname: "Sunshine", form: "tablet")
+        )
+
+        #expect(dose.medicationName == "Vitamin D3")
+        #expect(dose.medicationNickname == "Sunshine")
+        #expect(dose.form == "tablet")
+        #expect(dose.logStatus == "taken")
+        #expect(dose.scheduleType == "schedule")
+        #expect(dose.scheduledDate == Google_Protobuf_Timestamp(date: scheduled))
+        #expect(dose.doseQuantity == 2 && dose.scheduledDoseQuantity == 1)
+        #expect(dose.unit == "count")
+    }
+
+    // A skipped as-needed dose has no amounts; they stay unset, not 0.
+    @Test func medicationDoseLeavesMissingAmountsUnset() {
+        let dose = HealthRecordDetail.medicationDose(
+            logStatus: HKMedicationDoseEvent.LogStatus.skipped.rawValue,
+            scheduleType: HKMedicationDoseEvent.ScheduleType.asNeeded.rawValue,
+            scheduledDate: nil, doseQuantity: nil, scheduledDoseQuantity: nil, unit: "count",
+            medication: nil
+        )
+
+        #expect(dose.logStatus == "skipped")
+        #expect(dose.scheduleType == "asNeeded")
+        #expect(!dose.hasDoseQuantity && !dose.hasScheduledDoseQuantity && !dose.hasScheduledDate)
+        #expect(dose.medicationName == "")
+    }
+
     @Test func emptyProfileIsNotExported() {
         let values = HealthRecordDetail.ProfileValues(biologicalSex: 0, bloodType: 0)
         #expect(HealthRecordDetail.profileRecord(values, now: Date()) == nil)
@@ -145,5 +215,8 @@ struct HealthRecordDetailTests {
         #expect(HealthRecordDetail.audiogramSides[HKAudiogramSensitivityTestSide.right.rawValue] == "right")
         #expect(HealthRecordDetail.wheelchairUses[HKWheelchairUse.yes.rawValue] == "yes")
         #expect(HealthRecordDetail.biologicalSexes[HKBiologicalSex.other.rawValue] == "other")
+        #expect(HealthRecordDetail.doseLogStatuses[HKMedicationDoseEvent.LogStatus.notLogged.rawValue] == "notLogged")
+        #expect(HealthRecordDetail.doseLogStatuses[HKMedicationDoseEvent.LogStatus.notInteracted.rawValue] == "notInteracted")
+        #expect(HealthRecordDetail.doseScheduleTypes[HKMedicationDoseEvent.ScheduleType.schedule.rawValue] == "schedule")
     }
 }
