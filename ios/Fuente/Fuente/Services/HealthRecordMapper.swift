@@ -84,11 +84,16 @@ enum HealthRecordMapper {
         case HKQuantityTypeIdentifier.heartRate.rawValue,
              HKQuantityTypeIdentifier.restingHeartRate.rawValue,
              HKQuantityTypeIdentifier.walkingHeartRateAverage.rawValue,
-             HKQuantityTypeIdentifier.respiratoryRate.rawValue:
+             HKQuantityTypeIdentifier.respiratoryRate.rawValue,
+             HKQuantityTypeIdentifier.heartRateRecoveryOneMinute.rawValue,
+             HKQuantityTypeIdentifier.cyclingCadence.rawValue:
             return HKUnit.count().unitDivided(by: .minute())
 
         // Heart-rate variability is a duration (milliseconds).
-        case HKQuantityTypeIdentifier.heartRateVariabilitySDNN.rawValue:
+        // RMSSD is iOS 27+, so it's matched by its raw string.
+        case HKQuantityTypeIdentifier.heartRateVariabilitySDNN.rawValue,
+             "HKQuantityTypeIdentifierHeartRateVariabilityRMSSD",
+             HKQuantityTypeIdentifier.runningGroundContactTime.rawValue:
             return HKUnit.secondUnit(with: .milli)
 
         // Blood pressure.
@@ -99,14 +104,19 @@ enum HealthRecordMapper {
         // Temperatures.
         case HKQuantityTypeIdentifier.bodyTemperature.rawValue,
              HKQuantityTypeIdentifier.basalBodyTemperature.rawValue,
-             HKQuantityTypeIdentifier.waterTemperature.rawValue:
+             HKQuantityTypeIdentifier.waterTemperature.rawValue,
+             HKQuantityTypeIdentifier.appleSleepingWristTemperature.rawValue:
             return HKUnit.degreeCelsius()
 
         // Percentages (stored as a 0.0–1.0 fraction).
         case HKQuantityTypeIdentifier.oxygenSaturation.rawValue,
              HKQuantityTypeIdentifier.bodyFatPercentage.rawValue,
              HKQuantityTypeIdentifier.walkingAsymmetryPercentage.rawValue,
-             HKQuantityTypeIdentifier.appleWalkingSteadiness.rawValue:
+             HKQuantityTypeIdentifier.appleWalkingSteadiness.rawValue,
+             HKQuantityTypeIdentifier.atrialFibrillationBurden.rawValue,
+             HKQuantityTypeIdentifier.bloodAlcoholContent.rawValue,
+             HKQuantityTypeIdentifier.peripheralPerfusionIndex.rawValue,
+             HKQuantityTypeIdentifier.walkingDoubleSupportPercentage.rawValue:
             return HKUnit.percent()
 
         // Blood glucose (mg/dL).
@@ -125,7 +135,15 @@ enum HealthRecordMapper {
              HKQuantityTypeIdentifier.distanceWheelchair.rawValue,
              HKQuantityTypeIdentifier.sixMinuteWalkTestDistance.rawValue,
              HKQuantityTypeIdentifier.walkingStepLength.rawValue,
-             HKQuantityTypeIdentifier.underwaterDepth.rawValue:
+             HKQuantityTypeIdentifier.underwaterDepth.rawValue,
+             HKQuantityTypeIdentifier.waistCircumference.rawValue,
+             HKQuantityTypeIdentifier.runningStrideLength.rawValue,
+             HKQuantityTypeIdentifier.distanceSwimming.rawValue,
+             HKQuantityTypeIdentifier.distanceDownhillSnowSports.rawValue,
+             HKQuantityTypeIdentifier.distanceCrossCountrySkiing.rawValue,
+             HKQuantityTypeIdentifier.distancePaddleSports.rawValue,
+             HKQuantityTypeIdentifier.distanceRowing.rawValue,
+             HKQuantityTypeIdentifier.distanceSkatingSports.rawValue:
             return HKUnit.meter()
 
         // Energy (kcal).
@@ -137,18 +155,63 @@ enum HealthRecordMapper {
         // Durations reported in minutes.
         case HKQuantityTypeIdentifier.appleExerciseTime.rawValue,
              HKQuantityTypeIdentifier.appleMoveTime.rawValue,
-             HKQuantityTypeIdentifier.appleStandTime.rawValue:
+             HKQuantityTypeIdentifier.appleStandTime.rawValue,
+             HKQuantityTypeIdentifier.timeInDaylight.rawValue:
             return HKUnit.minute()
 
         // Speeds (m/s).
         case HKQuantityTypeIdentifier.walkingSpeed.rawValue,
              HKQuantityTypeIdentifier.stairAscentSpeed.rawValue,
-             HKQuantityTypeIdentifier.stairDescentSpeed.rawValue:
+             HKQuantityTypeIdentifier.stairDescentSpeed.rawValue,
+             HKQuantityTypeIdentifier.runningSpeed.rawValue,
+             HKQuantityTypeIdentifier.cyclingSpeed.rawValue,
+             HKQuantityTypeIdentifier.crossCountrySkiingSpeed.rawValue,
+             HKQuantityTypeIdentifier.paddleSportsSpeed.rawValue,
+             HKQuantityTypeIdentifier.rowingSpeed.rawValue:
             return HKUnit.meter().unitDivided(by: .second())
 
-        // Dietary water is a volume (liters).
-        case HKQuantityTypeIdentifier.dietaryWater.rawValue:
+        // Volumes (liters).
+        case HKQuantityTypeIdentifier.dietaryWater.rawValue,
+             HKQuantityTypeIdentifier.forcedExpiratoryVolume1.rawValue,
+             HKQuantityTypeIdentifier.forcedVitalCapacity.rawValue:
             return HKUnit.liter()
+
+        // Peak flow (L/min).
+        case HKQuantityTypeIdentifier.peakExpiratoryFlowRate.rawValue:
+            return HKUnit.liter().unitDivided(by: .minute())
+
+        // Running vertical oscillation (cm).
+        case HKQuantityTypeIdentifier.runningVerticalOscillation.rawValue:
+            return HKUnit.meterUnit(with: .centi)
+
+        // Power (watts).
+        case HKQuantityTypeIdentifier.runningPower.rawValue,
+             HKQuantityTypeIdentifier.cyclingPower.rawValue,
+             HKQuantityTypeIdentifier.cyclingFunctionalThresholdPower.rawValue:
+            return HKUnit.watt()
+
+        // Electrodermal activity (siemens).
+        case HKQuantityTypeIdentifier.electrodermalActivity.rawValue:
+            return HKUnit.siemen()
+
+        // Insulin (international units).
+        case HKQuantityTypeIdentifier.insulinDelivery.rawValue:
+            return HKUnit.internationalUnit()
+
+        // VO2 max (mL/(kg·min)).
+        case HKQuantityTypeIdentifier.vo2Max.rawValue:
+            return HKUnit.literUnit(with: .milli)
+                .unitDivided(by: HKUnit.gramUnit(with: .kilo).unitMultiplied(by: .minute()))
+
+        // Physical effort (kcal/(kg·hr)).
+        case HKQuantityTypeIdentifier.physicalEffort.rawValue:
+            return HKUnit.kilocalorie()
+                .unitDivided(by: HKUnit.gramUnit(with: .kilo).unitMultiplied(by: .hour()))
+
+        // Workout effort scores (Apple's 1–10 scale).
+        case HKQuantityTypeIdentifier.workoutEffortScore.rawValue,
+             HKQuantityTypeIdentifier.estimatedWorkoutEffortScore.rawValue:
+            return HKUnit.appleEffortScore()
 
         // Dietary nutrients are masses (grams).
         case HKQuantityTypeIdentifier.dietaryCarbohydrates.rawValue,
@@ -164,19 +227,50 @@ enum HealthRecordMapper {
              HKQuantityTypeIdentifier.dietarySugar.rawValue,
              HKQuantityTypeIdentifier.dietaryVitaminC.rawValue,
              HKQuantityTypeIdentifier.dietaryCalcium.rawValue,
-             HKQuantityTypeIdentifier.dietaryIron.rawValue:
+             HKQuantityTypeIdentifier.dietaryIron.rawValue,
+             HKQuantityTypeIdentifier.dietaryCaffeine.rawValue,
+             HKQuantityTypeIdentifier.dietaryVitaminA.rawValue,
+             HKQuantityTypeIdentifier.dietaryVitaminB6.rawValue,
+             HKQuantityTypeIdentifier.dietaryVitaminB12.rawValue,
+             HKQuantityTypeIdentifier.dietaryVitaminD.rawValue,
+             HKQuantityTypeIdentifier.dietaryVitaminE.rawValue,
+             HKQuantityTypeIdentifier.dietaryVitaminK.rawValue,
+             HKQuantityTypeIdentifier.dietaryThiamin.rawValue,
+             HKQuantityTypeIdentifier.dietaryRiboflavin.rawValue,
+             HKQuantityTypeIdentifier.dietaryNiacin.rawValue,
+             HKQuantityTypeIdentifier.dietaryFolate.rawValue,
+             HKQuantityTypeIdentifier.dietaryBiotin.rawValue,
+             HKQuantityTypeIdentifier.dietaryPantothenicAcid.rawValue,
+             HKQuantityTypeIdentifier.dietaryPhosphorus.rawValue,
+             HKQuantityTypeIdentifier.dietaryIodine.rawValue,
+             HKQuantityTypeIdentifier.dietaryMagnesium.rawValue,
+             HKQuantityTypeIdentifier.dietaryZinc.rawValue,
+             HKQuantityTypeIdentifier.dietarySelenium.rawValue,
+             HKQuantityTypeIdentifier.dietaryCopper.rawValue,
+             HKQuantityTypeIdentifier.dietaryManganese.rawValue,
+             HKQuantityTypeIdentifier.dietaryChromium.rawValue,
+             HKQuantityTypeIdentifier.dietaryMolybdenum.rawValue,
+             HKQuantityTypeIdentifier.dietaryChloride.rawValue:
             return HKUnit.gram()
 
         // Audio exposure (dB SPL, A-weighted).
         case HKQuantityTypeIdentifier.environmentalAudioExposure.rawValue,
-             HKQuantityTypeIdentifier.headphoneAudioExposure.rawValue:
+             HKQuantityTypeIdentifier.headphoneAudioExposure.rawValue,
+             HKQuantityTypeIdentifier.environmentalSoundReduction.rawValue:
             return HKUnit.decibelAWeightedSoundPressureLevel()
 
         // Dimensionless counts.
         case HKQuantityTypeIdentifier.stepCount.rawValue,
              HKQuantityTypeIdentifier.flightsClimbed.rawValue,
              HKQuantityTypeIdentifier.nikeFuel.rawValue,
-             HKQuantityTypeIdentifier.bodyMassIndex.rawValue:
+             HKQuantityTypeIdentifier.bodyMassIndex.rawValue,
+             HKQuantityTypeIdentifier.appleSleepingBreathingDisturbances.rawValue,
+             HKQuantityTypeIdentifier.inhalerUsage.rawValue,
+             HKQuantityTypeIdentifier.numberOfAlcoholicBeverages.rawValue,
+             HKQuantityTypeIdentifier.numberOfTimesFallen.rawValue,
+             HKQuantityTypeIdentifier.pushCount.rawValue,
+             HKQuantityTypeIdentifier.swimmingStrokeCount.rawValue,
+             HKQuantityTypeIdentifier.uvExposure.rawValue:
             return HKUnit.count()
 
         default:

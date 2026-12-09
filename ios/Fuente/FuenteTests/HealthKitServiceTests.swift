@@ -41,7 +41,8 @@ struct HealthKitServiceTests {
         // Workout type is always added alongside the resolvable quantity and
         // category types, with no overlap between the groups.
         #expect(types.contains(HKObjectType.workoutType()))
-        #expect(types.count == expectedQuantity.count + expectedCategory.count + 1)
+        let newer = service.newerQuantityTypes.count + service.newerCategoryTypes.count
+        #expect(types.count == expectedQuantity.count + expectedCategory.count + newer + 1)
 
         for type in expectedQuantity {
             #expect(types.contains(type))
@@ -63,5 +64,28 @@ struct HealthKitServiceTests {
         #expect(types.contains(heartRate))
         #expect(types.contains(stepCount))
         #expect(types.contains(sleep))
+    }
+
+    // Every configured identifier must exist on this OS. A typo or a type
+    // that needs a newer iOS would otherwise be dropped from typesToRead.
+    @Test func everyConfiguredTypeResolves() {
+        let service = HealthKitService()
+        for id in service.fullQuantityTypes + service.newerQuantityTypes {
+            #expect(HKQuantityType.quantityType(forIdentifier: id) != nil, "\(id.rawValue)")
+        }
+        for id in service.fullCategoryTypes + service.newerCategoryTypes {
+            #expect(HKCategoryType.categoryType(forIdentifier: id) != nil, "\(id.rawValue)")
+        }
+    }
+
+    // Every quantity type needs a unit it's compatible with. Otherwise the
+    // mapper skips every sample of that type and nothing is exported.
+    @Test func everyQuantityTypeHasACompatibleUnit() throws {
+        let service = HealthKitService()
+        for id in service.fullQuantityTypes + service.newerQuantityTypes {
+            let type = try #require(HKQuantityType.quantityType(forIdentifier: id))
+            let unit = HealthRecordMapper.preferredUnit(for: type)
+            #expect(type.is(compatibleWith: unit), "\(id.rawValue) is not compatible with \(unit.unitString)")
+        }
     }
 }
