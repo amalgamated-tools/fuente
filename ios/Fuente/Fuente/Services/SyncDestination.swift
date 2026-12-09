@@ -65,17 +65,20 @@ struct ServerDestination: SyncDestination {
         // saves the anchor only after deliver returns, so a failed part
         // means the whole batch is sent again; the server skips the parts
         // it already stored. A single record over the limit is sent as is.
+        // Deletions go with the last part: the server inserts before it
+        // deletes, so a deletion sent earlier would be undone by a later
+        // part that still carries the deleted record.
         if data.count > maxUploadBytes, batch.records.count > 1 {
             let half = batch.records.count / 2
             try await deliver(SyncBatch(
                 typeIdentifier: batch.typeIdentifier,
                 records: Array(batch.records[..<half]),
-                deletedUUIDs: batch.deletedUUIDs
+                deletedUUIDs: []
             ))
             try await deliver(SyncBatch(
                 typeIdentifier: batch.typeIdentifier,
                 records: Array(batch.records[half...]),
-                deletedUUIDs: []
+                deletedUUIDs: batch.deletedUUIDs
             ))
             return
         }

@@ -158,6 +158,11 @@ struct HealthRecordDetailTests {
         // A single-point route has no duration but still sits in its workout.
         #expect(HealthRecordDetail.matchingWorkout(start: t(5_500), end: t(5_500), in: workouts) == elsewhere)
         #expect(HealthRecordDetail.matchingWorkout(start: t(2_000), end: t(3_000), in: workouts) == nil)
+        // A route with duration that only touches a workout's edge isn't its route.
+        #expect(HealthRecordDetail.matchingWorkout(start: t(1_000), end: t(2_000), in: workouts) == nil)
+        #expect(HealthRecordDetail.matchingWorkout(start: t(4_000), end: t(5_000), in: workouts) == nil)
+        // A single-point route at a workout's edge still matches.
+        #expect(HealthRecordDetail.matchingWorkout(start: t(6_000), end: t(6_000), in: workouts) == elsewhere)
     }
 
     @Test func medicationDoseNamesTheMedicationAndStatus() {

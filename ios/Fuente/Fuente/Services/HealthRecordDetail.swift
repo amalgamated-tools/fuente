@@ -139,8 +139,9 @@ nonisolated enum HealthRecordDetail {
         var best: (uuid: UUID, overlap: TimeInterval)?
         for workout in workouts {
             let overlap = min(end, workout.end).timeIntervalSince(max(start, workout.start))
-            // A route with a single point has no duration, so touching counts.
-            guard overlap >= 0 else { continue }
+            // A route needs real overlap, except a single-point route,
+            // which has no duration and only has to fall inside the workout.
+            guard overlap > 0 || (overlap == 0 && start == end) else { continue }
             if best == nil || overlap > best!.overlap { best = (workout.uuid, overlap) }
         }
         return best?.uuid
@@ -304,4 +305,3 @@ nonisolated enum HealthRecordDetail {
     // HKAudiogramConductionType
     static let conductionTypes: [Int: String] = [0: "air"]
 }
-

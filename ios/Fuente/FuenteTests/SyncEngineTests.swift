@@ -536,8 +536,10 @@ struct ServerDestinationTests {
         #expect(payloads.count > 1)
         #expect(client.payloads.allSatisfy { $0.count <= 3_000 })
         #expect(payloads.flatMap(\.records).map(\.uuid) == records.map(\.uuid))
-        // Deletions go up once.
+        // Deletions go up once, with the last part. The server inserts before
+        // it deletes, so a later part carrying a deleted record would undo it.
         #expect(payloads.flatMap(\.deletedUuids) == ["gone-1"])
+        #expect(payloads.last?.deletedUuids == ["gone-1"])
     }
 
     @Test func deliversRecordsAndDeletionsAsOnePayload() async throws {
