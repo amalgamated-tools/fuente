@@ -43,9 +43,29 @@ func TestNormalizeServerURL(t *testing.T) {
 			t.Errorf("normalizeServerURL(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"192.168.1.10:8080", "ftp://x", "http://", "https://x?y=1", "https://u:p@x", "https://x#f"} {
+	for _, in := range []string{"192.168.1.10:8080", "ftp://x", "http://", "https://x?y=1", "https://u:p@x", "https://x#f",
+		// Plain HTTP to public addresses, which the app rejects.
+		"http://8.8.8.8:8080", "http://fuente.example.com", "http://nas.tailnet.ts.net", "http://172.32.0.1",
+		"http://100.128.0.1", "http://[2001:db8::1]", "http://[::ffff:8.8.8.8]", "http://134744072",
+		"http://0x08080808", "http://010.0.0.1", "http://8%2e8%2e8%2e8"} {
 		if _, err := normalizeServerURL(in); err == nil {
 			t.Errorf("normalizeServerURL(%q) accepted, want error", in)
+		}
+	}
+}
+
+func TestIsLocalHost(t *testing.T) {
+	for _, h := range []string{"localhost", "127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "10.0.0.1", "172.16.0.1",
+		"172.31.255.255", "192.168.1.10", "169.254.1.1", "100.64.0.1", "100.127.255.255", "fd00::1",
+		"fe80::1%en0", "::ffff:10.0.0.1", "nas", "1nas", "nas.local", "NAS.local."} {
+		if !isLocalHost(h) {
+			t.Errorf("isLocalHost(%q) = false, want true", h)
+		}
+	}
+	for _, h := range []string{"", "8.8.8.8", "172.32.0.1", "100.128.0.1", "2001:db8::1", "::ffff:8.8.8.8",
+		"example.com", "nas.tailnet.ts.net", "134744072", "0x08080808", "0x1g", "010.0.0.1"} {
+		if isLocalHost(h) {
+			t.Errorf("isLocalHost(%q) = true, want false", h)
 		}
 	}
 }
