@@ -70,7 +70,7 @@ struct ContentView: View {
                         Button(action: {
                             viewModel.startExport()
                         }) {
-                            Text("Sync to Fuente Server")
+                            SyncButtonLabel(destination: viewModel.destinationSettings)
                                 .bold()
                                 .frame(maxWidth: .infinity)
                                 .padding()
@@ -121,8 +121,13 @@ struct ContentView: View {
                 pendingSetup = link
             }
         }) {
-            SettingsView(settings: viewModel.settings) { url, token in
-                try viewModel.saveServerSettings(serverURL: url, token: token)
+            SettingsView(settings: viewModel.settings, destination: viewModel.destinationSettings) { change in
+                try viewModel.saveSettings(
+                    kind: change.kind,
+                    folderBookmark: change.folderBookmark,
+                    serverURL: change.serverURL,
+                    token: change.token
+                )
             }
         }
         .sheet(item: $pendingSetup) { link in
@@ -146,5 +151,15 @@ struct ContentView: View {
                 viewModel.statusMessage = "❌ \(error.localizedDescription)"
             }
         }
+    }
+}
+
+// Observes the destination directly, so the label updates when Settings
+// switches it.
+private struct SyncButtonLabel: View {
+    @ObservedObject var destination: DestinationSettings
+
+    var body: some View {
+        Text(destination.kind == .folder ? "Sync to Folder" : "Sync to Fuente Server")
     }
 }
