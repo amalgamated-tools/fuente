@@ -3,6 +3,10 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var viewModel = ExportViewModel()
     @State private var showingSettings = false
+    @State private var pendingSetup: SetupLink?
+    // A link opened while Settings is up waits here until that sheet has
+    // finished dismissing; SwiftUI can drop a sheet presented mid-dismissal.
+    @State private var queuedSetup: SetupLink?
     
     var body: some View {
         VStack(spacing: 25) {
@@ -111,8 +115,36 @@ struct ContentView: View {
             .disabled(viewModel.isExporting)
             .padding()
         }
-        .sheet(isPresented: $showingSettings) {
-            SettingsView(settings: viewModel.settings, onSave: viewModel.saveServerSettings)
+        .sheet(isPresented: $showingSettings, onDismiss: {
+            if let link = queuedSetup {
+                queuedSetup = nil
+                pendingSetup = link
+            }
+        }) {
+            SettingsView(settings: viewModel.settings) { url, token in
+                try viewModel.saveServerSettings(serverURL: url, token: token)
+            }
+        }
+        .sheet(item: $pendingSetup) { link in
+            SetupConfirmView(
+                link: link,
+                replacing: viewModel.serverReplaced(by: link),
+                isExporting: viewModel.isExporting,
+                onConnect: viewModel.applySetupLink
+            )
+        }
+        .onOpenURL { url in
+            do {
+                let link = try SetupLink.parse(url)
+                if showingSettings {
+                    queuedSetup = link
+                    showingSettings = false
+                } else {
+                    pendingSetup = link
+                }
+            } catch {
+                viewModel.statusMessage = "❌ \(error.localizedDescription)"
+            }
         }
     }
 }

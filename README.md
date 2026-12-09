@@ -41,6 +41,7 @@ Key files:
 - `ios/Fuente/Fuente/Services/SyncDestination.swift` — where batches go
 - `ios/Fuente/Fuente/Services/HealthKitService.swift` — HealthKit access
 - `ios/Fuente/Fuente/Services/HealthRecordMapper.swift` — HealthKit → protobuf
+- `ios/Fuente/Fuente/Services/SetupLink.swift` — `fuente://setup` links from the setup QR code
 - `ios/Fuente/Fuente/ViewModels/ExportViewModel.swift`
 
 ### Backend
@@ -113,7 +114,19 @@ go run ./cmd/server
 
 The server won't start without `FUENTE_API_TOKEN`. For local development you can set `FUENTE_AUTH_DISABLED=true` instead.
 
-In the iOS app, tap the gear icon and enter the server address (for example `http://192.168.1.10:8080`) and the same token. The token is stored in the device's Keychain.
+#### Connect the iOS app
+
+The quickest way is a QR code. In another terminal with the same `FUENTE_API_TOKEN`, run:
+
+```bash
+go run ./cmd/server setup-qr --url http://192.168.1.10:8080
+```
+
+Use the address your iPhone uses to reach the server; without `--url` (or `FUENTE_PUBLIC_URL`) the command lists this machine's local addresses. Scan the code with the iPhone Camera app, tap the Fuente banner, check the server address, and tap Connect. The code contains the token, so don't share it or keep screenshots of it. The server never prints it on its own, so the token stays out of logs.
+
+You can also tap the gear icon and enter the server address and the same token by hand. Either way, the token is stored in the device's Keychain.
+
+The app sends the token with every request, so it only allows plain `http://` for addresses on your local network or Tailscale: private IPs, `localhost`, `.local` names, single-word hostnames, and Tailscale's `100.64.0.0/10` range. Anything else needs `https://`, for example behind a reverse proxy or `tailscale serve`.
 
 The app sends the token with every request, so it only allows plain `http://` for addresses on your local network or Tailscale: private IPs, `localhost`, `.local` names, single-word hostnames, and Tailscale's `100.64.0.0/10` range. Anything else needs `https://`, for example behind a reverse proxy or `tailscale serve`.
 
@@ -145,6 +158,7 @@ Copy `.env.sample` to `.env` and adjust as needed.
 |---|---|---|
 | `PORT` | `8080` | HTTP listen port |
 | `FUENTE_API_TOKEN` | — | **Required.** Bearer token for the data routes, at least 16 characters. Generate with `openssl rand -hex 32`. |
+| `FUENTE_PUBLIC_URL` | — | Server address the iPhone uses, for `fuente setup-qr` when `--url` isn't given |
 | `FUENTE_AUTH_DISABLED` | `false` | Set to `true` to run without a token (local development only) |
 | `DATABASE_URL` | — | PostgreSQL connection string (e.g. `postgres://user:password@host:5432/fuente?sslmode=disable`). Omit to use SQLite. |
 | `DATABASE_PATH` | auto | SQLite file path (default: `/data/fuente.db` if `/data` is writable; otherwise the OS cache dir or `$TMPDIR/fuente/fuente.db`; ignored when `DATABASE_URL` is set) |
@@ -165,6 +179,10 @@ docker compose up -d
 
 # PostgreSQL (add the postgres service overlay)
 POSTGRES_PASSWORD=secret docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
+
+# Show a QR code that sets up the iOS app. Use the host machine's address,
+# not the container's. --url can be left out if FUENTE_PUBLIC_URL is set.
+docker compose exec fuente ./fuente setup-qr --url http://192.168.1.10:8080
 ```
 
 ## Sample data
