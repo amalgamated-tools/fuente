@@ -128,7 +128,12 @@ struct ContentView: View {
         .onOpenURL { url in
             do {
                 let link = try SetupLink.parse(url)
-                showingSettings = false
+if showingSettings {
+    queuedSetup = link
+    showingSettings = false
+} else {
+    pendingSetup = link
+}
                 pendingSetup = link
             } catch {
                 viewModel.statusMessage = "❌ \(error.localizedDescription)"
