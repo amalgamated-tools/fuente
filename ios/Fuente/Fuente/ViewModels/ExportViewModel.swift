@@ -117,16 +117,21 @@ final class ExportViewModel: ObservableObject {
     // received, so pointing at a different server resets them and the next
     // sync sends the full history there. Re-sending to the same server under
     // a new address is harmless: it skips UUIDs it already has.
-    func saveServerSettings(serverURL: String, token: String?) throws {
-        guard !isExporting else { return }
+    //
+    // Returns whether the server changed.
+    @discardableResult
+    func saveServerSettings(serverURL: String, token: String?) throws -> Bool {
+        guard !isExporting else { return false }
         let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let newURL = trimmed.isEmpty ? nil : try ServerSettings.validatedURL(trimmed)
         let oldURL = try? settings.config().serverURL
-        if newURL != oldURL {
+        let changed = newURL != oldURL
+        if changed {
             try anchors.reset()
             self.statusMessage = "Server changed. Next sync will send your full history."
         }
         try settings.save(serverURL: trimmed, token: token)
+        return changed
     }
 
     // The address a setup link would replace, or nil when the link points at
@@ -141,8 +146,8 @@ final class ExportViewModel: ObservableObject {
     func applySetupLink(_ link: SetupLink) throws {
         // saveServerSettings quietly does nothing mid-sync; say so instead.
         guard !isExporting else { throw SetupLinkError.syncInProgress }
-        try saveServerSettings(serverURL: link.serverURLString, token: link.token)
-        if statusMessage != "Server changed. Next sync will send your full history." {
+        let changed = try saveServerSettings(serverURL: link.serverURLString, token: link.token)
+        if !changed {
             statusMessage = "Connected to \(link.serverURLString)."
         }
     }

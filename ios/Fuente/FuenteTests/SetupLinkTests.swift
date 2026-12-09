@@ -114,6 +114,19 @@ struct SetupLinkViewModelTests {
         #expect(viewModel.statusMessage == "Connected to http://10.0.0.2:8080/.")
     }
 
+    @Test func sameServerAfterAServerChangeSaysConnected() throws {
+        // The status line still reads "Server changed…" from switching
+        // servers; re-scanning the same server must not repeat it.
+        let viewModel = try makeViewModel(serverURL: "http://10.0.0.2:8080", anchors: InMemoryAnchorStore())
+        try viewModel.applySetupLink(try link("https://fuente.example.com"))
+        #expect(viewModel.statusMessage == "Server changed. Next sync will send your full history.")
+
+        try viewModel.applySetupLink(try link("https://fuente.example.com", token: "newer-token"))
+
+        #expect(viewModel.statusMessage == "Connected to https://fuente.example.com.")
+        #expect(try viewModel.settings.config().apiToken == "newer-token")
+    }
+
     @Test func noCurrentServerIsNotAReplacement() throws {
         let viewModel = try makeViewModel(serverURL: "", anchors: InMemoryAnchorStore())
         #expect(viewModel.serverReplaced(by: try link("http://10.0.0.2:8080")) == nil)

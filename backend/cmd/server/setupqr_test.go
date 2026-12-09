@@ -80,6 +80,29 @@ func TestRunSetupQR(t *testing.T) {
 		}
 	})
 
+	t.Run("help prints usage and succeeds", func(t *testing.T) {
+		for _, arg := range []string{"-h", "--help"} {
+			var out bytes.Buffer
+			if err := runSetupQR([]string{arg}, &out, envMap(nil)); err != nil {
+				t.Fatalf("%s: err = %v, want nil", arg, err)
+			}
+			if got := strings.Count(out.String(), "Usage: fuente setup-qr"); got != 1 {
+				t.Errorf("%s: usage printed %d times:\n%s", arg, got, out.String())
+			}
+		}
+	})
+
+	t.Run("bad flag is reported once, in the error", func(t *testing.T) {
+		var out bytes.Buffer
+		err := runSetupQR([]string{"--bogus"}, &out, envMap(map[string]string{"FUENTE_API_TOKEN": testToken}))
+		if err == nil || strings.Count(err.Error(), "-bogus") != 1 || !strings.Contains(err.Error(), "Usage:") {
+			t.Fatalf("err = %v, want one mention of -bogus plus usage", err)
+		}
+		if out.Len() != 0 {
+			t.Errorf("printed to stdout as well:\n%s", out.String())
+		}
+	})
+
 	errs := []struct {
 		name string
 		args []string
@@ -89,6 +112,7 @@ func TestRunSetupQR(t *testing.T) {
 		{"no token", []string{"--url", "http://10.0.0.2:8080"}, nil, "FUENTE_API_TOKEN is not set"},
 		{"short token", []string{"--url", "http://10.0.0.2:8080"}, map[string]string{"FUENTE_API_TOKEN": "short"}, "at least"},
 		{"no url", nil, map[string]string{"FUENTE_API_TOKEN": testToken}, "pass --url"},
+		{"stray argument", []string{"http://10.0.0.2:8080"}, map[string]string{"FUENTE_API_TOKEN": testToken}, "unexpected argument"},
 		{"bad url", []string{"--url", "10.0.0.2:8080"}, map[string]string{"FUENTE_API_TOKEN": testToken}, "invalid server address"},
 	}
 	for _, tt := range errs {

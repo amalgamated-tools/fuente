@@ -30,11 +30,19 @@ FUENTE_PUBLIC_URL.
 // something the server prints at startup, so the token never ends up in logs.
 func runSetupQR(args []string, stdout io.Writer, getenv func(string) string) error {
 	fs := flag.NewFlagSet("setup-qr", flag.ContinueOnError)
-	fs.SetOutput(stdout)
-	fs.Usage = func() { fmt.Fprint(stdout, setupQRUsage) }
+	// Report parse errors once, through the returned error, rather than
+	// letting the flag package print them as well.
+	fs.SetOutput(io.Discard)
 	serverFlag := fs.String("url", "", "server address the iPhone uses (default $FUENTE_PUBLIC_URL)")
 	if err := fs.Parse(args); err != nil {
-		return err
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(stdout, setupQRUsage)
+			return nil
+		}
+		return fmt.Errorf("%w\n\n%s", err, strings.TrimRight(setupQRUsage, "\n"))
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q\n\n%s", fs.Arg(0), strings.TrimRight(setupQRUsage, "\n"))
 	}
 
 	token := strings.TrimSpace(getenv("FUENTE_API_TOKEN"))

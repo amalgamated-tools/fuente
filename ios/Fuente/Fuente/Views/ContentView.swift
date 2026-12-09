@@ -113,7 +113,9 @@ struct ContentView: View {
             .padding()
         }
         .sheet(isPresented: $showingSettings) {
-            SettingsView(settings: viewModel.settings, onSave: viewModel.saveServerSettings)
+            SettingsView(settings: viewModel.settings) { url, token in
+                try viewModel.saveServerSettings(serverURL: url, token: token)
+            }
         }
         .sheet(item: $pendingSetup) { link in
             SetupConfirmView(
