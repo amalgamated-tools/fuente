@@ -128,6 +128,8 @@ You can also tap the gear icon and enter the server address and the same token b
 
 The app sends the token with every request, so it only allows plain `http://` for addresses on your local network or Tailscale: private IPs, `localhost`, `.local` names, single-word hostnames, and Tailscale's `100.64.0.0/10` range. Anything else needs `https://`, for example behind a reverse proxy or `tailscale serve`.
 
+The app sends the token with every request, so it only allows plain `http://` for addresses on your local network or Tailscale: private IPs, `localhost`, `.local` names, single-word hostnames, and Tailscale's `100.64.0.0/10` range. Anything else needs `https://`, for example behind a reverse proxy or `tailscale serve`.
+
 ### Test and build the backend
 
 ```bash

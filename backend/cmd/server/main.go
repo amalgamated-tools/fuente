@@ -44,18 +44,9 @@ func realMain(ctx context.Context) error {
 	port := flag.Int("port", 8080, "port to listen on")
 	flag.Parse()
 
-	// Allow PORT env var to override the flag default
-	if p := os.Getenv("PORT"); p != "" {
-		var parsed int
-		var n int
-		if _, err := fmt.Sscanf(p, "%d%n", &parsed, &n); err != nil || n != len(p) {
-			slog.ErrorContext(ctx, "invalid PORT value", slog.String("port", p), slog.Any("error", err))
-			return fmt.Errorf("invalid PORT value: %q", p)
-		}
-		if parsed < 1 || parsed > 65535 {
-			return fmt.Errorf("invalid PORT value: %q (must be 1-65535)", p)
-		}
-		*port = parsed
+	listen, err := listenPort(flag.CommandLine, *port, os.Getenv("PORT"))
+	if err != nil {
+		return err
 	}
 
 	apiToken, err := apiTokenFromEnv(ctx)
@@ -76,7 +67,7 @@ func realMain(ctx context.Context) error {
 
 	srv, err := server.NewServer(
 		ctx,
-		server.WithPort(*port),
+		server.WithPort(listen),
 		server.WithDB(database),
 		server.WithAPIToken(apiToken),
 	)
@@ -84,7 +75,7 @@ func realMain(ctx context.Context) error {
 		slog.ErrorContext(ctx, "failed to create server", slog.Any("error", err))
 		return fmt.Errorf("failed to create server: %w", err)
 	}
-	slog.InfoContext(ctx, "Starting HTTP server", slog.Int("port", *port))
+	slog.InfoContext(ctx, "Starting HTTP server", slog.Int("port", listen))
 
 	return srv.Run(ctx)
 }
