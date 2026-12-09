@@ -13,7 +13,12 @@ import OSLog
 protocol AnchorStore {
     func anchor(for typeIdentifier: String) -> HKQueryAnchor?
     func save(_ anchor: HKQueryAnchor, for typeIdentifier: String) throws
-    // Forgets every anchor, so the next sync re-exports the full history.
+    // The last delivered value of something with no HealthKit anchor (the
+    // profile), so it's only resent when it changes. Cleared by reset().
+    func snapshot(for key: String) -> Data?
+    func saveSnapshot(_ data: Data, for key: String) throws
+    // Forgets every anchor and snapshot, so the next sync re-exports
+    // everything.
     func reset() throws
 }
 
@@ -55,6 +60,15 @@ final class FileAnchorStore: AnchorStore {
 
     func save(_ anchor: HKQueryAnchor, for typeIdentifier: String) throws {
         anchors[typeIdentifier] = try NSKeyedArchiver.archivedData(withRootObject: anchor, requiringSecureCoding: true)
+        try persist()
+    }
+
+    // Kept in the same file as the anchors, under a prefix no HealthKit type
+    // identifier uses, so reset() clears both together.
+    func snapshot(for key: String) -> Data? { anchors["snapshot:" + key] }
+
+    func saveSnapshot(_ data: Data, for key: String) throws {
+        anchors["snapshot:" + key] = data
         try persist()
     }
 

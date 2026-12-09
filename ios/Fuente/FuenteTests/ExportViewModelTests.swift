@@ -77,7 +77,7 @@ struct ExportViewModelTests {
         let summary = await viewModel.sync(generation: 0)
 
         #expect(summary?.recordsSent == 1)
-        #expect(destination.batches.count == 2)
+        #expect(destination.sampleBatches.count == 2)
     }
 
     @Test func staleGenerationDoesNotMutateState() async {
@@ -247,6 +247,8 @@ final class SlowDestination: SyncDestination {
     private var active = 0
 
     func deliver(_ batch: SyncBatch) async throws {
+        // Only sample uploads are timed; the profile batch isn't under test.
+        guard batch.typeIdentifier != HealthRecordDetail.profileType else { return }
         started += 1
         active += 1
         maxConcurrent = max(maxConcurrent, active)

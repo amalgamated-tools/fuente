@@ -8,10 +8,15 @@ import (
 	"log/slog"
 
 	"github.com/uptrace/bun"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/amalgamated-tools/fuente/internal/db"
 	"github.com/amalgamated-tools/fuente/internal/pb"
 )
+
+// ProfileType is the record type of the app's profile snapshot (birth date,
+// blood type and other HealthKit characteristics).
+const ProfileType = "FuenteProfile"
 
 type HealthRecord struct {
 	bun.BaseModel `bun:"table:health_records"`
@@ -29,6 +34,9 @@ type HealthRecord struct {
 	Metadata         string  `bun:"metadata,notnull,default:'{}'"`
 	Count            *int64  `bun:"count"`
 	WorkoutID        *int64  `bun:"workout_id"`
+	// RecordDetail as JSON (protojson field names), for blood pressure,
+	// ECGs, audiograms, State of Mind and the profile. NULL otherwise.
+	Detail *string `bun:"detail"`
 }
 
 type SourceRevision struct {
@@ -206,11 +214,20 @@ func (s *HealthStore) insertRecord(ctx context.Context, tx bun.Tx, rec *pb.Healt
 
 	row := s.buildHealthRecord(rec, sourceRevisionID, deviceID, nil)
 
+	// Dedupe strictly on uuid; other constraint violations must still error
+	// and roll back rather than being silently skipped. A duplicate is
+	// updated in one atomic statement in two cases: the profile, a snapshot
+	// under a fixed uuid that each newer upload replaces; and a row stored
+	// without detail, by a server from before detail existed, so a replayed
+	// sample fills it in.
 	res, err := tx.NewInsert().
 		Model(&row).
-		// Dedupe strictly on uuid; other constraint violations must still
-		// error and roll back rather than being silently skipped.
-		On("CONFLICT (uuid) DO NOTHING").
+		On("CONFLICT (uuid) DO UPDATE").
+		Set("detail = EXCLUDED.detail").
+		Set("timestamp = EXCLUDED.timestamp").
+		Set("start_date = EXCLUDED.start_date").
+		Set("end_date = EXCLUDED.end_date").
+		Where("EXCLUDED.type = ? OR (?TableAlias.detail IS NULL AND EXCLUDED.detail IS NOT NULL)", ProfileType).
 		Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("insert health record: %w", err)
@@ -280,6 +297,13 @@ func (s *HealthStore) buildHealthRecord(rec *pb.HealthRecord, sourceRevisionID, 
 	}
 	if c := rec.GetCount(); c != 0 {
 		row.Count = &c
+	}
+	if d := rec.GetDetail(); d.GetKind() != nil {
+		b, err := protojson.Marshal(d)
+		if err == nil {
+			v := string(b)
+			row.Detail = &v
+		}
 	}
 
 	return row

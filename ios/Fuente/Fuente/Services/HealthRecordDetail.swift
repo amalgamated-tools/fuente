@@ -1,0 +1,188 @@
+//
+//  HealthRecordDetail.swift
+//  Fuente
+//
+//  Maps the sample kinds that don't fit value + unit (blood pressure, ECGs,
+//  audiograms, State of Mind) and the profile characteristics onto
+//  Health_RecordDetail. Pure and deterministic, like HealthRecordMapper.
+//
+
+import Foundation
+import HealthKit
+import SwiftProtobuf
+
+nonisolated enum HealthRecordDetail {
+
+    // The profile is a snapshot, not a HealthKit sample, so it gets a fixed
+    // type and uuid. Each sync replaces the previous snapshot.
+    static let profileType = "FuenteProfile"
+    static let profileUUID = "profile"
+
+    // MARK: Samples
+
+    static func bloodPressure(from correlation: HKCorrelation) -> Health_BloodPressure? {
+        guard
+            let systolicType = HKQuantityType.quantityType(forIdentifier: .bloodPressureSystolic),
+            let diastolicType = HKQuantityType.quantityType(forIdentifier: .bloodPressureDiastolic),
+            let systolic = correlation.objects(for: systolicType).first as? HKQuantitySample,
+            let diastolic = correlation.objects(for: diastolicType).first as? HKQuantitySample
+        else { return nil }
+        let mmHg = HKUnit.millimeterOfMercury()
+        guard systolic.quantity.is(compatibleWith: mmHg), diastolic.quantity.is(compatibleWith: mmHg) else { return nil }
+
+        var detail = Health_BloodPressure()
+        detail.systolicMmhg = systolic.quantity.doubleValue(for: mmHg)
+        detail.diastolicMmhg = diastolic.quantity.doubleValue(for: mmHg)
+        detail.systolicUuid = systolic.uuid.uuidString
+        detail.diastolicUuid = diastolic.uuid.uuidString
+        return detail
+    }
+
+    static func electrocardiogram(from ecg: HKElectrocardiogram, voltages: [Float]) -> Health_Electrocardiogram {
+        electrocardiogram(
+            classification: ecg.classification.rawValue,
+            symptomsStatus: ecg.symptomsStatus.rawValue,
+            averageHeartRate: ecg.averageHeartRate,
+            samplingFrequency: ecg.samplingFrequency,
+            numberOfVoltageMeasurements: ecg.numberOfVoltageMeasurements,
+            voltages: voltages
+        )
+    }
+
+    // Split out because HKElectrocardiogram has no public initializer, so
+    // tests drive the mapping through this.
+    static func electrocardiogram(
+        classification: Int,
+        symptomsStatus: Int,
+        averageHeartRate: HKQuantity?,
+        samplingFrequency: HKQuantity?,
+        numberOfVoltageMeasurements: Int,
+        voltages: [Float]
+    ) -> Health_Electrocardiogram {
+        var detail = Health_Electrocardiogram()
+        detail.classification = name(classification, in: ecgClassifications)
+        detail.symptomsStatus = name(symptomsStatus, in: ecgSymptomsStatuses)
+        let bpm = HKUnit.count().unitDivided(by: .minute())
+        if let hr = averageHeartRate, hr.is(compatibleWith: bpm) {
+            detail.averageHeartRateBpm = hr.doubleValue(for: bpm)
+        }
+        if let hz = samplingFrequency, hz.is(compatibleWith: .hertz()) {
+            detail.samplingFrequencyHz = hz.doubleValue(for: .hertz())
+        }
+        detail.numberOfVoltageMeasurements = Int32(clamping: numberOfVoltageMeasurements)
+        detail.voltagesMicrovolts = voltages
+        return detail
+    }
+
+    static func audiogram(from sample: HKAudiogramSample) -> Health_Audiogram {
+        let dBHL = HKUnit.decibelHearingLevel()
+        var detail = Health_Audiogram()
+        for point in sample.sensitivityPoints {
+            var out = Health_AudiogramPoint()
+            if point.frequency.is(compatibleWith: .hertz()) {
+                out.frequencyHz = point.frequency.doubleValue(for: .hertz())
+            }
+            for test in point.tests where test.sensitivity.is(compatibleWith: dBHL) {
+                var t = Health_AudiogramTest()
+                t.side = name(test.side.rawValue, in: audiogramSides)
+                t.conduction = name(test.type.rawValue, in: conductionTypes)
+                t.sensitivityDbhl = test.sensitivity.doubleValue(for: dBHL)
+                t.masked = test.masked
+                if let lower = test.clampingRange?.lowerBound, lower.is(compatibleWith: dBHL) {
+                    t.clampLowerDbhl = lower.doubleValue(for: dBHL)
+                }
+                if let upper = test.clampingRange?.upperBound, upper.is(compatibleWith: dBHL) {
+                    t.clampUpperDbhl = upper.doubleValue(for: dBHL)
+                }
+                out.tests.append(t)
+            }
+            detail.points.append(out)
+        }
+        return detail
+    }
+
+    static func stateOfMind(from sample: HKStateOfMind) -> Health_StateOfMind {
+        var detail = Health_StateOfMind()
+        detail.kind = name(sample.kind.rawValue, in: stateOfMindKinds)
+        detail.valence = sample.valence
+        detail.valenceClassification = name(sample.valenceClassification.rawValue, in: valenceClassifications)
+        detail.labels = sample.labels.map { name($0.rawValue, in: stateOfMindLabels) }
+        detail.associations = sample.associations.map { name($0.rawValue, in: stateOfMindAssociations) }
+        return detail
+    }
+
+    // MARK: Profile
+
+    // Raw HealthKit characteristic values; nil when unset or not shared.
+    struct ProfileValues: Equatable {
+        var birthDate: DateComponents?
+        var biologicalSex: Int?
+        var bloodType: Int?
+        var skinType: Int?
+        var wheelchairUse: Int?
+        var moveMode: Int?
+    }
+
+    // Nil when nothing is set or shared, so an empty profile isn't exported.
+    static func profileRecord(_ values: ProfileValues, now: Date) -> Health_HealthRecord? {
+        var profile = Health_Profile()
+        if let d = values.birthDate, let year = d.year, let month = d.month, let day = d.day {
+            profile.birthDate = String(format: "%04d-%02d-%02d", year, month, day)
+        }
+        // "notSet" (raw 0) means the user never filled the field in.
+        func set(_ raw: Int?, _ table: [Int: String]) -> String {
+            guard let raw, raw != 0 else { return "" }
+            return name(raw, in: table)
+        }
+        profile.biologicalSex = set(values.biologicalSex, biologicalSexes)
+        profile.bloodType = set(values.bloodType, bloodTypes)
+        profile.fitzpatrickSkinType = set(values.skinType, skinTypes)
+        profile.wheelchairUse = set(values.wheelchairUse, wheelchairUses)
+        profile.activityMoveMode = set(values.moveMode, moveModes)
+        guard profile != Health_Profile() else { return nil }
+
+        var record = Health_HealthRecord()
+        record.uuid = profileUUID
+        record.type = profileType
+        record.timestamp = Google_Protobuf_Timestamp(date: now)
+        record.startDate = record.timestamp
+        record.endDate = record.timestamp
+        record.detail.profile = profile
+        return record
+    }
+
+    // MARK: Enum names
+
+    // lowerCamel case names, so exports stay readable and stable even if a
+    // future SDK renames a Swift case. Unknown values keep their raw number.
+    static func name(_ raw: Int, in table: [Int: String]) -> String {
+        table[raw] ?? "unknown(\(raw))"
+    }
+
+    // HKStateOfMindLabel
+    static let stateOfMindLabels: [Int: String] = [1: "amazed", 2: "amused", 3: "angry", 4: "anxious", 5: "ashamed", 6: "brave", 7: "calm", 8: "content", 9: "disappointed", 10: "discouraged", 11: "disgusted", 12: "embarrassed", 13: "excited", 14: "frustrated", 15: "grateful", 16: "guilty", 17: "happy", 18: "hopeless", 19: "irritated", 20: "jealous", 21: "joyful", 22: "lonely", 23: "passionate", 24: "peaceful", 25: "proud", 26: "relieved", 27: "sad", 28: "scared", 29: "stressed", 30: "surprised", 31: "worried", 32: "annoyed", 33: "confident", 34: "drained", 35: "hopeful", 36: "indifferent", 37: "overwhelmed", 38: "satisfied"]
+    // HKStateOfMindAssociation
+    static let stateOfMindAssociations: [Int: String] = [1: "community", 2: "currentEvents", 3: "dating", 4: "education", 5: "family", 6: "fitness", 7: "friends", 8: "health", 9: "hobbies", 10: "identity", 11: "money", 12: "partner", 13: "selfCare", 14: "spirituality", 15: "tasks", 16: "travel", 17: "work", 18: "weather"]
+    // HKStateOfMindKind
+    static let stateOfMindKinds: [Int: String] = [1: "momentaryEmotion", 2: "dailyMood"]
+    // HKStateOfMindValenceClassification
+    static let valenceClassifications: [Int: String] = [1: "veryUnpleasant", 2: "unpleasant", 3: "slightlyUnpleasant", 4: "neutral", 5: "slightlyPleasant", 6: "pleasant", 7: "veryPleasant"]
+    // HKElectrocardiogramClassification
+    static let ecgClassifications: [Int: String] = [0: "notSet", 1: "sinusRhythm", 2: "atrialFibrillation", 3: "inconclusiveLowHeartRate", 4: "inconclusiveHighHeartRate", 5: "inconclusivePoorReading", 6: "inconclusiveOther", 100: "unrecognized"]
+    // HKElectrocardiogramSymptomsStatus
+    static let ecgSymptomsStatuses: [Int: String] = [0: "notSet", 1: "none", 2: "present"]
+    // HKBiologicalSex
+    static let biologicalSexes: [Int: String] = [0: "notSet", 1: "female", 2: "male", 3: "other"]
+    // HKBloodType
+    static let bloodTypes: [Int: String] = [0: "notSet", 1: "aPositive", 2: "aNegative", 3: "bPositive", 4: "bNegative", 5: "abPositive", 6: "abNegative", 7: "oPositive", 8: "oNegative"]
+    // HKFitzpatrickSkinType
+    static let skinTypes: [Int: String] = [0: "notSet", 1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI"]
+    // HKWheelchairUse
+    static let wheelchairUses: [Int: String] = [0: "notSet", 1: "no", 2: "yes"]
+    // HKActivityMoveMode
+    static let moveModes: [Int: String] = [1: "activeEnergy", 2: "appleMoveTime"]
+    // HKAudiogramSensitivityTestSide
+    static let audiogramSides: [Int: String] = [0: "left", 1: "right"]
+    // HKAudiogramConductionType
+    static let conductionTypes: [Int: String] = [0: "air"]
+}

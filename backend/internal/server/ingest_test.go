@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/amalgamated-tools/fuente/internal/db"
@@ -304,5 +305,122 @@ func TestStreamHealthData_InsertAndDeleteInSamePayload(t *testing.T) {
 	}
 	if got := countRows(t, sqlDB, "health_records"); got != 0 {
 		t.Fatalf("expected no health records, got %d", got)
+	}
+}
+
+func TestStreamHealthData_StoresDetailAsJSON(t *testing.T) {
+	h, sqlDB := setupTestHandlerWithDB(t)
+
+	postPayload(t, h, &pb.HealthExportPayload{
+		Records: []*pb.HealthRecord{
+			{Uuid: "steps", Type: "HKQuantityTypeIdentifierStepCount", Value: 10, Unit: "count"},
+			{
+				Uuid: "bp", Type: "HKCorrelationTypeIdentifierBloodPressure",
+				Detail: &pb.RecordDetail{Kind: &pb.RecordDetail_BloodPressure{BloodPressure: &pb.BloodPressure{
+					SystolicMmhg: 120, DiastolicMmhg: 80, SystolicUuid: "s1", DiastolicUuid: "d1",
+				}}},
+			},
+		},
+	})
+
+	var detail sql.NullString
+	if err := sqlDB.QueryRow("SELECT detail FROM health_records WHERE uuid = 'steps'").Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.Valid {
+		t.Fatalf("expected NULL detail for a plain sample, got %q", detail.String)
+	}
+
+	if err := sqlDB.QueryRow("SELECT detail FROM health_records WHERE uuid = 'bp'").Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		BloodPressure struct {
+			SystolicMmhg  float64 `json:"systolicMmhg"`
+			DiastolicMmhg float64 `json:"diastolicMmhg"`
+			SystolicUUID  string  `json:"systolicUuid"`
+		} `json:"bloodPressure"`
+	}
+	if err := json.Unmarshal([]byte(detail.String), &got); err != nil {
+		t.Fatalf("detail is not JSON: %v (%q)", err, detail.String)
+	}
+	if got.BloodPressure.SystolicMmhg != 120 || got.BloodPressure.DiastolicMmhg != 80 || got.BloodPressure.SystolicUUID != "s1" {
+		t.Fatalf("unexpected detail: %s", detail.String)
+	}
+}
+
+func TestStreamHealthData_ReplacesProfile(t *testing.T) {
+	h, sqlDB := setupTestHandlerWithDB(t)
+
+	profile := func(bloodType string) *pb.HealthExportPayload {
+		return &pb.HealthExportPayload{Records: []*pb.HealthRecord{{
+			Uuid: "profile", Type: "FuenteProfile",
+			Detail: &pb.RecordDetail{Kind: &pb.RecordDetail_Profile{Profile: &pb.Profile{BloodType: bloodType}}},
+		}}}
+	}
+	postPayload(t, h, profile("aPositive"))
+	postPayload(t, h, profile("oNegative"))
+
+	if got := countRows(t, sqlDB, "health_records"); got != 1 {
+		t.Fatalf("expected one profile row, got %d", got)
+	}
+	var detail string
+	if err := sqlDB.QueryRow("SELECT detail FROM health_records WHERE uuid = 'profile'").Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(detail, "oNegative") {
+		t.Fatalf("expected the newer profile, got %s", detail)
+	}
+}
+
+// A server from before detail existed stored samples without it. Once
+// upgraded, the replayed sample fills the detail in, but a duplicate never
+// overwrites detail that's already stored.
+func TestStreamHealthData_ReplayFillsMissingDetail(t *testing.T) {
+	h, sqlDB := setupTestHandlerWithDB(t)
+
+	bp := func(systolic float64) *pb.HealthExportPayload {
+		return &pb.HealthExportPayload{Records: []*pb.HealthRecord{{
+			Uuid: "bp-1", Type: "HKCorrelationTypeIdentifierBloodPressure",
+			Detail: &pb.RecordDetail{Kind: &pb.RecordDetail_BloodPressure{
+				BloodPressure: &pb.BloodPressure{SystolicMmhg: systolic, DiastolicMmhg: 80},
+			}},
+		}}}
+	}
+	postPayload(t, h, &pb.HealthExportPayload{Records: []*pb.HealthRecord{{
+		Uuid: "bp-1", Type: "HKCorrelationTypeIdentifierBloodPressure",
+	}}})
+
+	resp := postPayload(t, h, bp(120))
+	if resp["detail_version"] != DetailVersion {
+		t.Fatalf("expected detail_version %d in reply, got %v", DetailVersion, resp)
+	}
+	resp = postPayload(t, h, bp(999))
+	if resp["skipped"] != 1 || resp["inserted"] != 0 {
+		t.Fatalf("expected the duplicate to be skipped, got %v", resp)
+	}
+
+	if got := countRows(t, sqlDB, "health_records"); got != 1 {
+		t.Fatalf("expected one row, got %d", got)
+	}
+	var detail string
+	if err := sqlDB.QueryRow("SELECT detail FROM health_records WHERE uuid = 'bp-1'").Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(detail, "120") || strings.Contains(detail, "999") {
+		t.Fatalf("expected the first detail to be kept, got %s", detail)
+	}
+}
+
+// Removing every profile field deletes the stored snapshot.
+func TestStreamHealthData_DeletesProfile(t *testing.T) {
+	h, sqlDB := setupTestHandlerWithDB(t)
+	postPayload(t, h, &pb.HealthExportPayload{Records: []*pb.HealthRecord{{
+		Uuid: "profile", Type: "FuenteProfile",
+		Detail: &pb.RecordDetail{Kind: &pb.RecordDetail_Profile{Profile: &pb.Profile{BloodType: "aPositive"}}},
+	}}})
+	postPayload(t, h, &pb.HealthExportPayload{DeletedUuids: []string{"profile"}})
+	if got := countRows(t, sqlDB, "health_records"); got != 0 {
+		t.Fatalf("expected the profile row to be deleted, got %d rows", got)
 	}
 }

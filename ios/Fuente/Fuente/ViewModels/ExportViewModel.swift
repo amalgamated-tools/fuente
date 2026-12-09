@@ -242,7 +242,7 @@ final class ExportViewModel: ObservableObject {
             return cancelIfOwned(generation: generation)
         }
 
-        let types = healthKit.typesToRead.sorted { $0.identifier < $1.identifier }
+        let types = healthKit.typesToSync
         let summary = await engine.sync(types: types) { [weak self] progress in
             guard let self, self.exportGeneration == generation else { return }
             self.exportProgress = progress.totalTypes == 0

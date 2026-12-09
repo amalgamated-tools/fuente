@@ -92,10 +92,17 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 		"inserted": result.Inserted,
 		"skipped":  result.Skipped,
 		"deleted":  result.Deleted,
+		// Tells the app this server stores record detail; an older server
+		// would accept the upload and silently drop it.
+		"detail_version": DetailVersion,
 	}); err != nil {
 		slog.ErrorContext(ctx, "❌ Failed to write response", slog.Any("error", err))
 	}
 }
+
+// DetailVersion is reported in every upload reply. The app won't mark records
+// with detail as synced unless the reply includes it.
+const DetailVersion = 1
 
 // formatTimestamp renders a protobuf timestamp for logging, or "<unset>" if absent.
 func formatTimestamp(ts *timestamppb.Timestamp) string {

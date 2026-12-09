@@ -15,13 +15,28 @@ struct SampleChanges {
     let added: [HKSample]
     let deletedUUIDs: [UUID]
     let newAnchor: HKQueryAnchor
+    // Voltage measurements for each added ECG, in microvolts.
+    var voltages: [UUID: [Float]] = [:]
 }
 
 protocol HealthKitServiceProtocol {
+    // Types to request read access for.
     var typesToRead: Set<HKSampleType> { get }
+    // Types to sync, in order. Can include types that can't be requested
+    // directly, such as the blood pressure correlation.
+    var typesToSync: [HKSampleType] { get }
     func requestAuthorization() async throws
     // Returns at most `limit` changes after `anchor` (nil = from the start).
     func fetchChanges(for sampleType: HKSampleType, anchor: HKQueryAnchor?, limit: Int) async throws -> SampleChanges
+    // The current profile snapshot, or nil if nothing is set or shared.
+    // Throws if HealthKit can't be read (e.g. the phone is locked), so a
+    // partial profile is never exported.
+    func fetchProfile() async throws -> Health_HealthRecord?
+}
+
+extension HealthKitServiceProtocol {
+    var typesToSync: [HKSampleType] { typesToRead.sorted { $0.identifier < $1.identifier } }
+    func fetchProfile() async throws -> Health_HealthRecord? { nil }
 }
 
 enum HealthKitServiceError: LocalizedError {
@@ -162,14 +177,70 @@ final class HealthKitService: HealthKitServiceProtocol {
             if let type = HKCategoryType.categoryType(forIdentifier: id) { types.insert(type) }
         }
         types.insert(HKObjectType.workoutType())
+        types.insert(HKObjectType.electrocardiogramType())
+        types.insert(HKObjectType.audiogramSampleType())
+        types.insert(HKObjectType.stateOfMindType())
         return types
+    }
+
+    // Blood pressure readings are correlations. Read access comes from the
+    // systolic and diastolic types; requesting the correlation itself
+    // crashes, so it's only synced, never requested.
+    var typesToSync: [HKSampleType] {
+        var types = Array(typesToRead)
+        if let bloodPressure = HKCorrelationType.correlationType(forIdentifier: .bloodPressure) {
+            types.append(bloodPressure)
+        }
+        return types.sorted { $0.identifier < $1.identifier }
+    }
+
+    // Profile details, which aren't samples and have no history.
+    var characteristicTypes: Set<HKObjectType> {
+        let ids: [HKCharacteristicTypeIdentifier] = [
+            .dateOfBirth, .biologicalSex, .bloodType, .fitzpatrickSkinType, .wheelchairUse, .activityMoveMode
+        ]
+        return Set(ids.compactMap { HKObjectType.characteristicType(forIdentifier: $0) })
     }
 
     func requestAuthorization() async throws {
         guard HKHealthStore.isHealthDataAvailable() else {
             throw HealthKitServiceError.healthDataUnavailable
         }
-        try await healthStore.requestAuthorization(toShare: [], read: typesToRead)
+        try await healthStore.requestAuthorization(toShare: [], read: Set<HKObjectType>(typesToRead).union(characteristicTypes))
+    }
+
+    func fetchProfile() async throws -> Health_HealthRecord? {
+        let store = healthStore
+        let values = HealthRecordDetail.ProfileValues(
+            birthDate: try Self.characteristic { try store.dateOfBirthComponents() },
+            biologicalSex: try Self.characteristic { try store.biologicalSex().biologicalSex.rawValue },
+            bloodType: try Self.characteristic { try store.bloodType().bloodType.rawValue },
+            skinType: try Self.characteristic { try store.fitzpatrickSkinType().skinType.rawValue },
+            wheelchairUse: try Self.characteristic { try store.wheelchairUse().wheelchairUse.rawValue },
+            moveMode: try Self.characteristic { try store.activityMoveMode().activityMoveMode.rawValue }
+        )
+        return HealthRecordDetail.profileRecord(values, now: Date())
+    }
+
+    // A value that isn't shared or set just drops out of the profile. Any
+    // other error, such as the database being locked, is thrown so the
+    // saved snapshot isn't replaced by a partial one.
+    static func characteristic<T>(_ read: () throws -> T) throws -> T? {
+        do {
+            return try read()
+        } catch let error as NSError where isMissingValue(error) {
+            return nil
+        }
+    }
+
+    static func isMissingValue(_ error: NSError) -> Bool {
+        guard error.domain == HKErrorDomain else { return false }
+        switch HKError.Code(rawValue: error.code) {
+        case .errorAuthorizationDenied, .errorAuthorizationNotDetermined, .errorNoData:
+            return true
+        default:
+            return false
+        }
     }
 
     func fetchChanges(for sampleType: HKSampleType, anchor: HKQueryAnchor?, limit: Int) async throws -> SampleChanges {
@@ -181,14 +252,31 @@ final class HealthKitService: HealthKitServiceProtocol {
 
         do {
             let result = try await descriptor.result(for: healthStore)
+            var voltages: [UUID: [Float]] = [:]
+            for case let ecg as HKElectrocardiogram in result.addedSamples {
+                voltages[ecg.uuid] = try await voltageMeasurements(of: ecg)
+            }
             return SampleChanges(
                 added: result.addedSamples,
                 deletedUUIDs: result.deletedObjects.map(\.uuid),
-                newAnchor: result.newAnchor
+                newAnchor: result.newAnchor,
+                voltages: voltages
             )
         } catch {
             throw HealthKitServiceError.queryFailed(type: sampleType.identifier, underlying: error)
         }
+    }
+
+    private func voltageMeasurements(of ecg: HKElectrocardiogram) async throws -> [Float] {
+        let microvolts = HKUnit.voltUnit(with: .micro)
+        var values: [Float] = []
+        values.reserveCapacity(ecg.numberOfVoltageMeasurements)
+        for try await measurement in HKElectrocardiogramQueryDescriptor(ecg).results(for: healthStore) {
+            guard let quantity = measurement.quantity(for: .appleWatchSimilarToLeadI),
+                  quantity.is(compatibleWith: microvolts) else { continue }
+            values.append(Float(quantity.doubleValue(for: microvolts)))
+        }
+        return values
     }
 
     #if DEBUG

@@ -199,10 +199,69 @@ struct FolderExportWriterTests {
         #expect((line["device"] as? [String: Any])?.keys.sorted() == ["model"])
     }
 
+    @Test func detailIsWrittenInline() throws {
+        let writer = try makeWriter()
+        var bp = record(uuid: "bp", start: date("2026-12-01T08:00:00Z"), value: 0, unit: "",
+                        type: HKCorrelationTypeIdentifier.bloodPressure.rawValue)
+        bp.detail.bloodPressure.systolicMmhg = 120
+        bp.detail.bloodPressure.diastolicMmhg = 80
+
+        try writer.write(SyncBatch(typeIdentifier: bp.type, records: [bp], deletedUUIDs: []))
+
+        let line = try #require(try readLines(writer.baseURL.appending(path: "BloodPressure/2026-12.jsonl")).first)
+        let detail = try #require(line["detail"] as? [String: Any])
+        let reading = try #require(detail["bloodPressure"] as? [String: Any])
+        #expect(reading["systolicMmhg"] as? Double == 120)
+        #expect(reading["diastolicMmhg"] as? Double == 80)
+    }
+
+    @Test func plainSamplesHaveNoDetail() throws {
+        let writer = try makeWriter()
+        try writer.write(SyncBatch(typeIdentifier: heartRateID, records: [record(start: date("2026-12-01T08:00:00Z"))], deletedUUIDs: []))
+        let line = try #require(try readLines(writer.baseURL.appending(path: "HeartRate/2026-12.jsonl")).first)
+        #expect(line["detail"] == nil)
+    }
+
+    @Test func profileReplacesTheSnapshotFile() throws {
+        let writer = try makeWriter()
+        let profileURL = writer.baseURL.appending(path: FolderExportWriter.profileFileName)
+
+        for bloodType in [HKBloodType.aPositive, .oNegative] {
+            let profile = try #require(HealthRecordDetail.profileRecord(.init(bloodType: bloodType.rawValue), now: Date()))
+            try writer.write(SyncBatch(typeIdentifier: HealthRecordDetail.profileType, records: [profile], deletedUUIDs: []))
+        }
+
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: profileURL)) as? [String: Any])
+        let profile = try #require(json["profile"] as? [String: Any])
+        #expect(profile as NSDictionary == ["bloodType": "oNegative"] as NSDictionary)
+        #expect(json["updatedAt"] is String)
+        #expect(!FileManager.default.fileExists(atPath: writer.baseURL.appending(path: HealthRecordDetail.profileType).path()))
+        let manifest = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: writer.baseURL.appending(path: "manifest.json"))) as? [String: Any])
+        #expect((manifest["types"] as? [String])?.contains(HealthRecordDetail.profileType) != true)
+    }
+
+    @Test func profileDeletionRemovesTheSnapshotFile() throws {
+        let writer = try makeWriter()
+        let profileURL = writer.baseURL.appending(path: FolderExportWriter.profileFileName)
+        let profile = try #require(HealthRecordDetail.profileRecord(.init(bloodType: HKBloodType.aPositive.rawValue), now: Date()))
+        try writer.write(SyncBatch(typeIdentifier: HealthRecordDetail.profileType, records: [profile], deletedUUIDs: []))
+        #expect(FileManager.default.fileExists(atPath: profileURL.path()))
+
+        let deletion = SyncBatch(typeIdentifier: HealthRecordDetail.profileType, records: [], deletedUUIDs: [HealthRecordDetail.profileUUID])
+        try writer.write(deletion)
+        #expect(!FileManager.default.fileExists(atPath: profileURL.path()))
+        // Deleting again, with no file, is fine.
+        try writer.write(deletion)
+    }
+
     @Test func typeNamesDropHealthKitPrefixes() {
         #expect(FolderExportWriter.typeName(for: HKQuantityTypeIdentifier.heartRate.rawValue) == "HeartRate")
         #expect(FolderExportWriter.typeName(for: HKCategoryTypeIdentifier.sleepAnalysis.rawValue) == "SleepAnalysis")
         #expect(FolderExportWriter.typeName(for: "HKWorkoutTypeIdentifier") == "Workout")
+        #expect(FolderExportWriter.typeName(for: HKCorrelationTypeIdentifier.bloodPressure.rawValue) == "BloodPressure")
+        #expect(FolderExportWriter.typeName(for: HKObjectType.electrocardiogramType().identifier) == "Electrocardiogram")
+        #expect(FolderExportWriter.typeName(for: HKObjectType.audiogramSampleType().identifier) == "Audiogram")
+        #expect(FolderExportWriter.typeName(for: HKObjectType.stateOfMindType().identifier) == "StateOfMind")
         #expect(FolderExportWriter.typeName(for: "Odd/Name:Here") == "Odd_Name_Here")
     }
 }
