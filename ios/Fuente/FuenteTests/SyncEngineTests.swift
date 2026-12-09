@@ -28,6 +28,8 @@ final class ScriptedHealthKit: HealthKitServiceProtocol {
     var typesToRead: Set<HKSampleType> = []
     private(set) var log: [String: [Change]] = [:]
     var failingTypes: Set<String> = []
+    // The underlying error a failing type's query throws.
+    var failure: Error = CocoaError(.featureUnsupported)
     private(set) var queryCount = 0
     // Keeps issued anchors alive and maps each back to its offset.
     private var offsets: [ObjectIdentifier: (anchor: HKQueryAnchor, offset: Int)] = [:]
@@ -43,7 +45,7 @@ final class ScriptedHealthKit: HealthKitServiceProtocol {
         queryCount += 1
         duringFetch()
         if failingTypes.contains(sampleType.identifier) {
-            throw HealthKitServiceError.queryFailed(type: sampleType.identifier, underlying: CocoaError(.featureUnsupported))
+            throw HealthKitServiceError.queryFailed(type: sampleType.identifier, underlying: failure)
         }
 
         let start = anchor.flatMap { offsets[ObjectIdentifier($0)]?.offset } ?? 0
@@ -223,6 +225,64 @@ struct SyncEngineTests {
 
         #expect(summary.recordsSent == 1)
         #expect(summary.failedTypes == [stepCountType.identifier])
+    }
+
+    // Health data is unreadable while the device is locked. The sync must
+    // stop rather than fail every remaining type, and resume next time.
+    @Test func lockErrorPausesSyncAndNextSyncResumes() async {
+        let hk = ScriptedHealthKit()
+        let hr = heartRateSample()
+        let steps = stepSample()
+        hk.append([.add(hr)], to: heartRateType)
+        hk.append([.add(steps)], to: stepCountType)
+        hk.failingTypes = [heartRateType.identifier]
+        hk.failure = HKError(.errorDatabaseInaccessible)
+        let destination = RecordingDestination()
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination, batchSize: 10)
+
+        let first = await engine.sync(types: [heartRateType, stepCountType])
+
+        #expect(first == SyncSummary(pausedForLock: true))
+        #expect(destination.batches.isEmpty)
+
+        hk.failingTypes = []
+        let second = await engine.sync(types: [heartRateType, stepCountType])
+
+        #expect(second == SyncSummary(recordsSent: 2))
+        #expect(destination.allRecordUUIDs == [hr.uuid.uuidString, steps.uuid.uuidString])
+    }
+
+    // A destination can fail for lock-related reasons too (for example,
+    // protected files). The engine then asks whether the device is locked.
+    @Test func failureWhileDeviceLockedPausesSync() async {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        hk.append([.add(stepSample())], to: stepCountType)
+        let destination = RecordingDestination()
+        destination.rejectingTypes = [heartRateType.identifier]
+        let engine = SyncEngine(
+            healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination,
+            batchSize: 10, isDeviceLocked: { true }
+        )
+
+        let summary = await engine.sync(types: [heartRateType, stepCountType])
+
+        #expect(summary == SyncSummary(pausedForLock: true))
+        #expect(destination.batches.isEmpty)
+    }
+
+    // The same cause across many types is reported once, without type names.
+    @Test func sharedFailureReasonIsReportedOnce() async {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        hk.append([.add(stepSample())], to: stepCountType)
+        hk.failingTypes = [heartRateType.identifier, stepCountType.identifier]
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: RecordingDestination(), batchSize: 10)
+
+        let summary = await engine.sync(types: [heartRateType, stepCountType])
+
+        #expect(summary.failedTypes == [heartRateType.identifier, stepCountType.identifier])
+        #expect(summary.failureReasons == [CocoaError(.featureUnsupported).localizedDescription])
     }
 
     @Test func cancelledSyncStopsAndReportsCancellation() async {

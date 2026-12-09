@@ -143,6 +143,26 @@ struct ExportViewModelTests {
             == "❌ Nothing synced. Failed: StepCount. They'll retry next sync.")
     }
 
+    @Test func messageForLockPauseSaysHowToContinue() {
+        let summary = SyncSummary(recordsSent: 12, pausedForLock: true)
+
+        #expect(ExportViewModel.message(for: summary)
+            == "⏸️ Sync paused because your iPhone locked. Synced 12 new so far. "
+            + "Tap Sync to continue where it left off.")
+    }
+
+    // With many failures, the list is cut short so the reasons stay visible.
+    @Test func messageListsFirstFailuresAndCountsTheRest() {
+        let ids: [HKQuantityTypeIdentifier] = [
+            .heartRate, .height, .inhalerUsage, .insulinDelivery, .leanBodyMass, .nikeFuel, .stepCount
+        ]
+        let summary = SyncSummary(failedTypes: ids.map(\.rawValue), failureReasons: ["Boom."])
+
+        #expect(ExportViewModel.message(for: summary)
+            == "❌ Nothing synced. Failed: HeartRate, Height, InhalerUsage, InsulinDelivery, "
+            + "LeanBodyMass and 2 more. Boom. They'll retry next sync.")
+    }
+
     private func makeSettings(serverURL: String) throws -> ServerSettings {
         let suite = "ExportViewModelTests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

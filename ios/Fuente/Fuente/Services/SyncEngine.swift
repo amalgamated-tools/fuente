@@ -29,6 +29,9 @@ struct SyncSummary: Equatable {
     // Distinct error messages behind failedTypes, so the UI can say why.
     var failureReasons: [String] = []
     var cancelled = false
+    // The device locked mid-sync. Health data can't be read while locked,
+    // so the sync stopped instead of failing every remaining type.
+    var pausedForLock = false
 }
 
 final class SyncEngine {
@@ -42,18 +45,23 @@ final class SyncEngine {
     let anchors: any AnchorStore
     let destination: any SyncDestination
     let batchSize: Int
+    // Whether the device is locked, so protected files and Health data are
+    // unreadable. Checked after a failure to tell a lock from a real error.
+    let isDeviceLocked: () -> Bool
 
     init(
         healthKit: any HealthKitServiceProtocol,
         anchors: any AnchorStore,
         destination: any SyncDestination,
-        batchSize: Int = SyncEngine.defaultBatchSize
+        batchSize: Int = SyncEngine.defaultBatchSize,
+        isDeviceLocked: @escaping () -> Bool = { false }
     ) {
         precondition(batchSize > 0, "batchSize must be positive")
         self.healthKit = healthKit
         self.anchors = anchors
         self.destination = destination
         self.batchSize = batchSize
+        self.isDeviceLocked = isDeviceLocked
     }
 
     // Syncs every type in order. A failure in one type is recorded and the
@@ -87,9 +95,16 @@ final class SyncEngine {
                     summary.cancelled = true
                     return summary
                 }
+                // Every later type would fail the same way, so stop. Each
+                // type keeps its saved anchor, so the next sync resumes here.
+                if Self.isLockError(error) || isDeviceLocked() {
+                    Self.logger.notice("Device locked during sync of \(type.identifier, privacy: .public); pausing")
+                    summary.pausedForLock = true
+                    return summary
+                }
                 Self.logger.error("Sync failed for \(type.identifier, privacy: .public): \(error.localizedDescription)")
                 summary.failedTypes.append(type.identifier)
-                let reason = error.localizedDescription
+                let reason = Self.reason(for: error)
                 if !summary.failureReasons.contains(reason) {
                     summary.failureReasons.append(reason)
                 }
@@ -100,6 +115,26 @@ final class SyncEngine {
         }
 
         return summary
+    }
+
+    // HealthKit's error for a query made while the device is locked.
+    static func isLockError(_ error: Error) -> Bool {
+        var error = error
+        if case HealthKitServiceError.queryFailed(_, let underlying) = error {
+            error = underlying
+        }
+        let nsError = error as NSError
+        return nsError.domain == HKErrorDomain
+            && nsError.code == HKError.Code.errorDatabaseInaccessible.rawValue
+    }
+
+    // The failure reason without the type name, which failedTypes already
+    // lists, so the same cause across many types is reported once.
+    static func reason(for error: Error) -> String {
+        if case HealthKitServiceError.queryFailed(_, let underlying) = error {
+            return underlying.localizedDescription
+        }
+        return error.localizedDescription
     }
 
     private func syncType(

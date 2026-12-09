@@ -104,6 +104,11 @@ struct ContentView: View {
             #endif
         }
         .padding(30)
+        // Health data can't be read while the iPhone is locked, so keep the
+        // screen on for the length of a sync.
+        .onChange(of: viewModel.isExporting) { _, exporting in
+            UIApplication.shared.isIdleTimerDisabled = exporting
+        }
         .overlay(alignment: .topTrailing) {
             Button {
                 showingSettings = true
