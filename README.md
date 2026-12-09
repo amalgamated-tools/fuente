@@ -143,7 +143,7 @@ The two data routes require `Authorization: Bearer <FUENTE_API_TOKEN>`. The heal
 
 - `GET  /api/health`: returns `{"status":"ok"}`
 - `POST /api/v1/tracks/stream`: a binary protobuf `HealthExportPayload`. New records are inserted (deduplicated by UUID), and records listed in `deleted_uuids` are deleted, in one transaction. Special kinds are stored as JSON in the `detail` column of `health_records`.
-- `POST /api/v1/tracks/ingest`: a `multipart/form-data` upload of an Apple Health export ZIP in a `file` part
+- `POST /api/v1/tracks/ingest`: a `multipart/form-data` upload of an Apple Health export ZIP in a `file` part. This route is unfinished: it checks and parses `export.xml` but doesn't store anything yet.
 
 Migrations are built into the binary and run on startup.
 
@@ -198,4 +198,4 @@ cd ios/Fuente
 xcodebuild test -project Fuente.xcodeproj -scheme Fuente -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
-The fixtures in `testfile/` (`mock_export.zip` and `apple_health_export/export.xml`) are handy for trying the ZIP import route.
+The fixtures in `testfile/` (`mock_export.zip` and `apple_health_export/export.xml`) are for testing the ZIP route's parsing.
