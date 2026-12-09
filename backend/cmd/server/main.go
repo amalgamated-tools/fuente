@@ -59,7 +59,7 @@ func realMain(ctx context.Context) error {
 		slog.ErrorContext(ctx, "failed to create server", slog.Any("error", err))
 		return fmt.Errorf("failed to create server: %w", err)
 	}
-	slog.InfoContext(ctx, "Starting HTTP server", slog.Int("port", *port))
+	slog.InfoContext(ctx, "Starting HTTP server", slog.Int("port", listen))
 
 	return srv.Run(ctx)
 }
