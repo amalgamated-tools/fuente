@@ -87,7 +87,7 @@ Fuente isn't on the App Store yet. Until it is, build it with Xcode:
 
 1. Open `ios/Fuente/Fuente.xcodeproj` in Xcode 26 or later.
 2. Select the **Fuente** target. Under **Signing & Capabilities**, pick your own team and change the bundle identifier to one of yours, for example `com.yourname.Fuente`.
-3. Connect your iPhone (iOS 26.5 or later) and press Run.
+3. Connect your iPhone (iOS 26 or later) and press Run.
 
 ## Running the server
 
