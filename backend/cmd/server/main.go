@@ -34,13 +34,9 @@ func realMain(ctx context.Context) error {
 	port := flag.Int("port", 8080, "port to listen on")
 	flag.Parse()
 
-	// Allow PORT env var to override the flag default
-	if p := os.Getenv("PORT"); p != "" {
-		parsed, err := parsePort(p)
-		if err != nil {
-			return err
-		}
-		*port = parsed
+	listen, err := listenPort(flag.CommandLine, *port, os.Getenv("PORT"))
+	if err != nil {
+		return err
 	}
 
 	database, err := db.SetupDatabase(ctx)
@@ -56,7 +52,7 @@ func realMain(ctx context.Context) error {
 
 	srv, err := server.NewServer(
 		ctx,
-		server.WithPort(*port),
+		server.WithPort(listen),
 		server.WithDB(database),
 	)
 	if err != nil {
