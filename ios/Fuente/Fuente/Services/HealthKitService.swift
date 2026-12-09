@@ -15,13 +15,26 @@ struct SampleChanges {
     let added: [HKSample]
     let deletedUUIDs: [UUID]
     let newAnchor: HKQueryAnchor
+    // Voltage measurements for each added ECG, in microvolts.
+    var voltages: [UUID: [Float]] = [:]
 }
 
 protocol HealthKitServiceProtocol {
+    // Types to request read access for.
     var typesToRead: Set<HKSampleType> { get }
+    // Types to sync, in order. Can include types that can't be requested
+    // directly, such as the blood pressure correlation.
+    var typesToSync: [HKSampleType] { get }
     func requestAuthorization() async throws
     // Returns at most `limit` changes after `anchor` (nil = from the start).
     func fetchChanges(for sampleType: HKSampleType, anchor: HKQueryAnchor?, limit: Int) async throws -> SampleChanges
+    // The current profile snapshot, or nil if nothing is set or shared.
+    func fetchProfile() async -> Health_HealthRecord?
+}
+
+extension HealthKitServiceProtocol {
+    var typesToSync: [HKSampleType] { typesToRead.sorted { $0.identifier < $1.identifier } }
+    func fetchProfile() async -> Health_HealthRecord? { nil }
 }
 
 enum HealthKitServiceError: LocalizedError {
@@ -162,14 +175,50 @@ final class HealthKitService: HealthKitServiceProtocol {
             if let type = HKCategoryType.categoryType(forIdentifier: id) { types.insert(type) }
         }
         types.insert(HKObjectType.workoutType())
+        types.insert(HKObjectType.electrocardiogramType())
+        types.insert(HKObjectType.audiogramSampleType())
+        types.insert(HKObjectType.stateOfMindType())
         return types
+    }
+
+    // Blood pressure readings are correlations. Read access comes from the
+    // systolic and diastolic types; requesting the correlation itself
+    // crashes, so it's only synced, never requested.
+    var typesToSync: [HKSampleType] {
+        var types = Array(typesToRead)
+        if let bloodPressure = HKCorrelationType.correlationType(forIdentifier: .bloodPressure) {
+            types.append(bloodPressure)
+        }
+        return types.sorted { $0.identifier < $1.identifier }
+    }
+
+    // Profile details, which aren't samples and have no history.
+    var characteristicTypes: Set<HKObjectType> {
+        let ids: [HKCharacteristicTypeIdentifier] = [
+            .dateOfBirth, .biologicalSex, .bloodType, .fitzpatrickSkinType, .wheelchairUse, .activityMoveMode
+        ]
+        return Set(ids.compactMap { HKObjectType.characteristicType(forIdentifier: $0) })
     }
 
     func requestAuthorization() async throws {
         guard HKHealthStore.isHealthDataAvailable() else {
             throw HealthKitServiceError.healthDataUnavailable
         }
-        try await healthStore.requestAuthorization(toShare: [], read: typesToRead)
+        try await healthStore.requestAuthorization(toShare: [], read: Set<HKObjectType>(typesToRead).union(characteristicTypes))
+    }
+
+    func fetchProfile() async -> Health_HealthRecord? {
+        // Each read throws when the value isn't shared, which just leaves
+        // that field out.
+        let values = HealthRecordDetail.ProfileValues(
+            birthDate: try? healthStore.dateOfBirthComponents(),
+            biologicalSex: (try? healthStore.biologicalSex())?.biologicalSex.rawValue,
+            bloodType: (try? healthStore.bloodType())?.bloodType.rawValue,
+            skinType: (try? healthStore.fitzpatrickSkinType())?.skinType.rawValue,
+            wheelchairUse: (try? healthStore.wheelchairUse())?.wheelchairUse.rawValue,
+            moveMode: (try? healthStore.activityMoveMode())?.activityMoveMode.rawValue
+        )
+        return HealthRecordDetail.profileRecord(values, now: Date())
     }
 
     func fetchChanges(for sampleType: HKSampleType, anchor: HKQueryAnchor?, limit: Int) async throws -> SampleChanges {
@@ -181,14 +230,31 @@ final class HealthKitService: HealthKitServiceProtocol {
 
         do {
             let result = try await descriptor.result(for: healthStore)
+            var voltages: [UUID: [Float]] = [:]
+            for case let ecg as HKElectrocardiogram in result.addedSamples {
+                voltages[ecg.uuid] = try await voltageMeasurements(of: ecg)
+            }
             return SampleChanges(
                 added: result.addedSamples,
                 deletedUUIDs: result.deletedObjects.map(\.uuid),
-                newAnchor: result.newAnchor
+                newAnchor: result.newAnchor,
+                voltages: voltages
             )
         } catch {
             throw HealthKitServiceError.queryFailed(type: sampleType.identifier, underlying: error)
         }
+    }
+
+    private func voltageMeasurements(of ecg: HKElectrocardiogram) async throws -> [Float] {
+        let microvolts = HKUnit.voltUnit(with: .micro)
+        var values: [Float] = []
+        values.reserveCapacity(ecg.numberOfVoltageMeasurements)
+        for try await measurement in HKElectrocardiogramQueryDescriptor(ecg).results(for: healthStore) {
+            guard let quantity = measurement.quantity(for: .appleWatchSimilarToLeadI),
+                  quantity.is(compatibleWith: microvolts) else { continue }
+            values.append(Float(quantity.doubleValue(for: microvolts)))
+        }
+        return values
     }
 
     #if DEBUG

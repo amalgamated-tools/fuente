@@ -8,10 +8,15 @@ import (
 	"log/slog"
 
 	"github.com/uptrace/bun"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/amalgamated-tools/fuente/internal/db"
 	"github.com/amalgamated-tools/fuente/internal/pb"
 )
+
+// ProfileType is the record type of the app's profile snapshot (birth date,
+// blood type and other HealthKit characteristics).
+const ProfileType = "FuenteProfile"
 
 type HealthRecord struct {
 	bun.BaseModel `bun:"table:health_records"`
@@ -29,6 +34,9 @@ type HealthRecord struct {
 	Metadata         string  `bun:"metadata,notnull,default:'{}'"`
 	Count            *int64  `bun:"count"`
 	WorkoutID        *int64  `bun:"workout_id"`
+	// RecordDetail as JSON (protojson field names), for blood pressure,
+	// ECGs, audiograms, State of Mind and the profile. NULL otherwise.
+	Detail *string `bun:"detail"`
 }
 
 type SourceRevision struct {
@@ -119,6 +127,13 @@ func (s *HealthStore) ApplyChanges(ctx context.Context, records []*pb.HealthReco
 				continue
 			}
 
+			// The profile is a snapshot under a fixed uuid, so a newer one
+			// replaces the stored row instead of being skipped as a duplicate.
+			if rec.GetType() == ProfileType {
+				if _, err := s.deleteRecords(ctx, tx, []string{uuid}); err != nil {
+					return fmt.Errorf("replace profile: %w", err)
+				}
+			}
 			if err := s.insertRecord(ctx, tx, rec, result); err != nil {
 				return fmt.Errorf("record %s: %w", uuid, err)
 			}
@@ -280,6 +295,13 @@ func (s *HealthStore) buildHealthRecord(rec *pb.HealthRecord, sourceRevisionID, 
 	}
 	if c := rec.GetCount(); c != 0 {
 		row.Count = &c
+	}
+	if d := rec.GetDetail(); d.GetKind() != nil {
+		b, err := protojson.Marshal(d)
+		if err == nil {
+			v := string(b)
+			row.Detail = &v
+		}
 	}
 
 	return row

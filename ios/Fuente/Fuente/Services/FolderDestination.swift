@@ -10,6 +10,7 @@
 //      README.md                 how to read the files
 //      <Type>/<YYYY-MM>.jsonl    one record per line, by UTC month of start
 //      _deletions/<YYYY-MM>.jsonl  one deletion per line, by month synced
+//      profile.json              latest profile snapshot, replaced on change
 //
 //  Files are append-only: a sync never rewrites earlier lines, so a reader
 //  takes the last line per uuid and drops uuids listed in _deletions.
@@ -66,11 +67,19 @@ nonisolated struct FolderExportWriter {
 
     var baseURL: URL { root.appending(path: Self.directoryName, directoryHint: .isDirectory) }
 
+    static let profileFileName = "profile.json"
+
     func write(_ batch: SyncBatch) throws {
-        let typeName = Self.typeName(for: batch.typeIdentifier)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         var formatters = DateFormatters(fallback: timeZone)
+
+        if batch.typeIdentifier == HealthRecordDetail.profileType {
+            try writeProfile(batch.records.last, encoder: encoder, formatters: &formatters)
+            return
+        }
+
+        let typeName = Self.typeName(for: batch.typeIdentifier)
 
         if !batch.records.isEmpty {
             let byMonth = Dictionary(grouping: batch.records) { Self.monthKey(Self.startDate(of: $0)) }
@@ -102,12 +111,33 @@ nonisolated struct FolderExportWriter {
         try updateManifest(adding: typeName, encoder: encoder, formatters: &formatters)
     }
 
+    // The profile has no history, so its file is replaced rather than
+    // appended to.
+    private func writeProfile(_ record: Health_HealthRecord?, encoder: JSONEncoder, formatters: inout DateFormatters) throws {
+        guard let record, record.detail.profile != Health_Profile() else { return }
+        let snapshot = ExportedProfile(
+            updatedAt: formatters.string(from: record.timestamp.date, zone: timeZone),
+            profile: try JSONValue(message: record.detail.profile)
+        )
+        var data = try encoder.encode(snapshot)
+        data.append(0x0A)
+        try FileManager.default.createDirectory(at: baseURL, withIntermediateDirectories: true)
+        try Self.coordinateWrite(at: baseURL.appending(path: Self.profileFileName)) { url in
+            try data.write(to: url, options: .atomic)
+        }
+        try writeReadmeIfMissing()
+        try updateManifest(adding: nil, encoder: encoder, formatters: &formatters)
+    }
+
     // "HKQuantityTypeIdentifierHeartRate" -> "HeartRate". Used for folder
     // names and the "type" field, so it must stay stable across versions.
     static func typeName(for identifier: String) -> String {
         if identifier == "HKWorkoutTypeIdentifier" { return "Workout" }
         var name = identifier
-        for prefix in ["HKQuantityTypeIdentifier", "HKCategoryTypeIdentifier", "HKDataType"] where name.hasPrefix(prefix) {
+        for prefix in [
+            "HKQuantityTypeIdentifier", "HKCategoryTypeIdentifier", "HKCorrelationTypeIdentifier",
+            "HKDataTypeIdentifier", "HKDataType"
+        ] where name.hasPrefix(prefix) {
             name.removeFirst(prefix.count)
             break
         }
@@ -174,9 +204,9 @@ nonisolated struct FolderExportWriter {
         }
     }
 
-    private func updateManifest(adding typeName: String, encoder: JSONEncoder, formatters: inout DateFormatters) throws {
+    private func updateManifest(adding typeName: String?, encoder: JSONEncoder, formatters: inout DateFormatters) throws {
         let url = baseURL.appending(path: "manifest.json")
-        var types: Set<String> = [typeName]
+        var types: Set<String> = typeName.map { [$0] } ?? []
         if let data = try? Data(contentsOf: url),
            let existing = try? JSONDecoder().decode(Manifest.self, from: data) {
             types.formUnion(existing.types)
@@ -208,6 +238,9 @@ nonisolated struct FolderExportWriter {
       the deletion was synced.
     - `manifest.json`: format version, time of the last write, and the
       types present.
+    - `profile.json`: birth date, biological sex, blood type, skin type,
+      wheelchair use and move mode, as far as they're set and shared.
+      These have no history, so the file holds only the latest values.
 
     ## Reading the data
 
@@ -224,6 +257,13 @@ nonisolated struct FolderExportWriter {
     Values are in the unit given by `unit`. For category types (such as
     sleep) `value` is the HealthKit category value and `unit` is `state`.
     For workouts `value` is the duration in seconds.
+
+    Blood pressure, Electrocardiogram, Audiogram and StateOfMind records
+    have a `detail` object with their readings: systolic and diastolic
+    values (the two samples also appear under BloodPressureSystolic and
+    BloodPressureDiastolic), ECG classification and voltages in
+    microvolts, hearing levels per frequency, or mood labels. Their
+    `value` is 0.
     """
 }
 
@@ -308,6 +348,7 @@ private nonisolated struct ExportedRecord: Encodable {
     let metadata: [String: String]?
     let count: Int64?
     let workout: Workout?
+    let detail: JSONValue?
 
     init(_ record: Health_HealthRecord, typeName: String, formatters: inout DateFormatters) {
         let zone = formatters.zone(for: record)
@@ -373,6 +414,50 @@ private nonisolated struct ExportedRecord: Encodable {
             )
         } else {
             workout = nil
+        }
+
+        detail = record.hasDetail ? try? JSONValue(message: record.detail) : nil
+    }
+}
+
+private nonisolated struct ExportedProfile: Encodable {
+    let updatedAt: String
+    let profile: JSONValue
+}
+
+// A JSON tree, for embedding a protobuf message's JSON form (lowerCamel
+// field names, unset fields left out) in a Codable line.
+nonisolated enum JSONValue: Codable, Equatable {
+    case null
+    case bool(Bool)
+    case number(Double)
+    case string(String)
+    case array([JSONValue])
+    case object([String: JSONValue])
+
+    init(message: some SwiftProtobuf.Message) throws {
+        self = try JSONDecoder().decode(JSONValue.self, from: message.jsonUTF8Data())
+    }
+
+    init(from decoder: Swift.Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let b = try? c.decode(Bool.self) { self = .bool(b) }
+        else if let n = try? c.decode(Double.self) { self = .number(n) }
+        else if let s = try? c.decode(String.self) { self = .string(s) }
+        else if let a = try? c.decode([JSONValue].self) { self = .array(a) }
+        else { self = .object(try c.decode([String: JSONValue].self)) }
+    }
+
+    func encode(to encoder: Swift.Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let b): try c.encode(b)
+        case .number(let n): try c.encode(n)
+        case .string(let s): try c.encode(s)
+        case .array(let a): try c.encode(a)
+        case .object(let o): try c.encode(o)
         }
     }
 }

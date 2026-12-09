@@ -26,6 +26,8 @@ final class ScriptedHealthKit: HealthKitServiceProtocol {
     }
 
     var typesToRead: Set<HKSampleType> = []
+    var profile: Health_HealthRecord?
+    private(set) var limitsRequested: [Int] = []
     private(set) var log: [String: [Change]] = [:]
     var failingTypes: Set<String> = []
     // The underlying error a failing type's query throws.
@@ -41,8 +43,11 @@ final class ScriptedHealthKit: HealthKitServiceProtocol {
 
     func requestAuthorization() async throws {}
 
+    func fetchProfile() async -> Health_HealthRecord? { profile }
+
     func fetchChanges(for sampleType: HKSampleType, anchor: HKQueryAnchor?, limit: Int) async throws -> SampleChanges {
         queryCount += 1
+        limitsRequested.append(limit)
         duringFetch()
         if failingTypes.contains(sampleType.identifier) {
             throw HealthKitServiceError.queryFailed(type: sampleType.identifier, underlying: failure)
@@ -71,8 +76,12 @@ final class InMemoryAnchorStore: AnchorStore {
     var anchors: [String: HKQueryAnchor] = [:]
 
     func anchor(for typeIdentifier: String) -> HKQueryAnchor? { anchors[typeIdentifier] }
+    var snapshots: [String: Data] = [:]
+
     func save(_ anchor: HKQueryAnchor, for typeIdentifier: String) throws { anchors[typeIdentifier] = anchor }
-    func reset() throws { anchors = [:] }
+    func snapshot(for key: String) -> Data? { snapshots[key] }
+    func saveSnapshot(_ data: Data, for key: String) throws { snapshots[key] = data }
+    func reset() throws { anchors = [:]; snapshots = [:] }
 }
 
 final class RecordingDestination: SyncDestination {
@@ -470,5 +479,82 @@ struct ServerDestinationTests {
         #expect(payload.userID == "tester")
         #expect(payload.records.map(\.uuid) == ["added-1"])
         #expect(payload.deletedUuids == ["gone-1", "gone-2"])
+    }
+}
+
+// MARK: - Profile and detail kinds
+
+func profileRecord(bloodType: Int) -> Health_HealthRecord {
+    HealthRecordDetail.profileRecord(.init(bloodType: bloodType), now: Date())!
+}
+
+@MainActor
+struct SyncEngineProfileTests {
+
+    @Test func profileIsSentOnceThenOnlyWhenItChanges() async {
+        let hk = ScriptedHealthKit()
+        hk.profile = profileRecord(bloodType: 1)
+        let anchors = InMemoryAnchorStore()
+        let destination = RecordingDestination()
+        let engine = SyncEngine(healthKit: hk, anchors: anchors, destination: destination)
+
+        let first = await engine.sync(types: [])
+        let second = await engine.sync(types: [])
+        hk.profile = profileRecord(bloodType: 8)
+        let third = await engine.sync(types: [])
+
+        #expect(first.recordsSent == 1)
+        #expect(second.recordsSent == 0)
+        #expect(third.recordsSent == 1)
+        #expect(destination.batches.map(\.typeIdentifier) == [HealthRecordDetail.profileType, HealthRecordDetail.profileType])
+        #expect(destination.batches.last?.records.first?.detail.profile.bloodType == "oNegative")
+    }
+
+    @Test func resetResendsTheProfile() async throws {
+        let hk = ScriptedHealthKit()
+        hk.profile = profileRecord(bloodType: 1)
+        let anchors = InMemoryAnchorStore()
+        let destination = RecordingDestination()
+        let engine = SyncEngine(healthKit: hk, anchors: anchors, destination: destination)
+
+        _ = await engine.sync(types: [])
+        try anchors.reset()
+        _ = await engine.sync(types: [])
+
+        #expect(destination.batches.count == 2)
+    }
+
+    @Test func failedProfileDeliveryIsRetriedNextSync() async {
+        let hk = ScriptedHealthKit()
+        hk.profile = profileRecord(bloodType: 1)
+        let destination = RecordingDestination()
+        destination.rejectingTypes = [HealthRecordDetail.profileType]
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination)
+
+        let failed = await engine.sync(types: [])
+        destination.rejectingTypes = []
+        let retried = await engine.sync(types: [])
+
+        #expect(failed.failedTypes == [HealthRecordDetail.profileType])
+        #expect(retried.recordsSent == 1)
+    }
+
+    @Test func noProfileSendsNothing() async {
+        let destination = RecordingDestination()
+        let engine = SyncEngine(healthKit: ScriptedHealthKit(), anchors: InMemoryAnchorStore(), destination: destination)
+
+        let summary = await engine.sync(types: [])
+
+        #expect(summary == SyncSummary())
+        #expect(destination.batches.isEmpty)
+    }
+
+    @Test func electrocardiogramsUseSmallBatches() async {
+        let hk = ScriptedHealthKit()
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: RecordingDestination())
+
+        _ = await engine.sync(types: [HKObjectType.electrocardiogramType(), heartRateType])
+
+        #expect(hk.limitsRequested == [SyncEngine.electrocardiogramBatchSize, SyncEngine.defaultBatchSize])
     }
 }

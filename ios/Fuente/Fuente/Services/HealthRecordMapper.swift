@@ -28,7 +28,8 @@ enum HealthRecordMapper {
     //
     // `nonisolated` so callers can run the (pure, deterministic) mapping off
     // the main actor; the project defaults every declaration to `@MainActor`.
-    nonisolated static func record(from sample: HKSample) -> Health_HealthRecord? {
+    // `voltages` are an ECG's measurements, fetched by a separate query.
+    nonisolated static func record(from sample: HKSample, voltages: [Float] = []) -> Health_HealthRecord? {
         var record = Health_HealthRecord()
         record.type = sample.sampleType.identifier
         record.uuid = sample.uuid.uuidString
@@ -71,6 +72,21 @@ enum HealthRecordMapper {
             record.unit = "s"
             record.value = workoutSample.duration
             record.workout = workoutInfo(from: workoutSample)
+            return record
+        } else if let correlation = sample as? HKCorrelation {
+            guard correlation.correlationType.identifier == HKCorrelationTypeIdentifier.bloodPressure.rawValue,
+                  let bloodPressure = HealthRecordDetail.bloodPressure(from: correlation)
+            else { return nil }
+            record.detail.bloodPressure = bloodPressure
+            return record
+        } else if let ecg = sample as? HKElectrocardiogram {
+            record.detail.electrocardiogram = HealthRecordDetail.electrocardiogram(from: ecg, voltages: voltages)
+            return record
+        } else if let audiogram = sample as? HKAudiogramSample {
+            record.detail.audiogram = HealthRecordDetail.audiogram(from: audiogram)
+            return record
+        } else if let stateOfMind = sample as? HKStateOfMind {
+            record.detail.stateOfMind = HealthRecordDetail.stateOfMind(from: stateOfMind)
             return record
         }
 

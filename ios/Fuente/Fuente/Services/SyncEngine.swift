@@ -13,6 +13,7 @@
 import Foundation
 import HealthKit
 import OSLog
+import SwiftProtobuf
 
 struct SyncProgress: Equatable {
     var completedTypes: Int
@@ -40,6 +41,14 @@ final class SyncEngine {
     // Changes requested from HealthKit per query. Bounds memory use and the
     // size of each upload during the initial full-history sync.
     static let defaultBatchSize = 2_000
+
+    // An ECG carries ~15,000 voltages, so cap its batches to keep each
+    // upload or file write to a few megabytes.
+    static let electrocardiogramBatchSize = 25
+
+    static func batchSize(for type: HKSampleType, default size: Int) -> Int {
+        type is HKElectrocardiogramType ? min(size, electrocardiogramBatchSize) : size
+    }
 
     let healthKit: any HealthKitServiceProtocol
     let anchors: any AnchorStore
@@ -114,7 +123,43 @@ final class SyncEngine {
             onProgress(progress)
         }
 
+        do {
+            try await syncProfile(summary: &summary)
+        } catch {
+            if error is CancellationError || Task.isCancelled {
+                summary.cancelled = true
+            } else if isDeviceLocked() {
+                summary.pausedForLock = true
+            } else {
+                Self.logger.error("Profile sync failed: \(error.localizedDescription)")
+                summary.failedTypes.append(HealthRecordDetail.profileType)
+                let reason = Self.reason(for: error)
+                if !summary.failureReasons.contains(reason) {
+                    summary.failureReasons.append(reason)
+                }
+            }
+        }
+
         return summary
+    }
+
+    // Sends the profile snapshot when it differs from the last one sent.
+    // There's no history to export, and a removed value just drops out of
+    // the next snapshot, so nothing is ever deleted.
+    private func syncProfile(summary: inout SyncSummary) async throws {
+        try Task.checkCancellation()
+        guard let record = await healthKit.fetchProfile() else { return }
+        let key = HealthRecordDetail.profileType
+        let snapshot: Data = try record.detail.profile.serializedBytes()
+        guard anchors.snapshot(for: key) != snapshot else { return }
+
+        try Task.checkCancellation()
+        let batch = SyncBatch(typeIdentifier: key, records: [record], deletedUUIDs: [])
+        let destination = self.destination
+        try await Task { try await destination.deliver(batch) }.value
+        try Task.checkCancellation()
+        try anchors.saveSnapshot(snapshot, for: key)
+        summary.recordsSent += 1
     }
 
     // HealthKit's error for a query made while the device is locked.
@@ -143,6 +188,7 @@ final class SyncEngine {
         onBatchDelivered: (_ records: Int, _ deletions: Int) -> Void
     ) async throws {
         let identifier = type.identifier
+        let limit = Self.batchSize(for: type, default: batchSize)
 
         while true {
             try Task.checkCancellation()
@@ -151,15 +197,16 @@ final class SyncEngine {
             let changes = try await healthKit.fetchChanges(
                 for: type,
                 anchor: previousAnchor,
-                limit: batchSize
+                limit: limit
             )
             let fetched = changes.added.count + changes.deletedUUIDs.count
 
             if fetched > 0 {
                 // Map off the main actor so a large batch doesn't stall the UI.
                 let added = changes.added
+                let voltages = changes.voltages
                 let records = await Task.detached(priority: .userInitiated) {
-                    added.compactMap(HealthRecordMapper.record(from:))
+                    added.compactMap { HealthRecordMapper.record(from: $0, voltages: voltages[$0.uuid] ?? []) }
                 }.value
                 let deleted = changes.deletedUUIDs.map(\.uuidString)
 
@@ -201,7 +248,7 @@ final class SyncEngine {
             try anchors.save(changes.newAnchor, for: identifier)
 
             // A short batch means HealthKit has nothing more after this anchor.
-            if fetched < batchSize { return }
+            if fetched < limit { return }
         }
     }
 }

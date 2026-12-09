@@ -48,7 +48,11 @@ type HealthRecord struct {
 	// Number of raw readings an aggregated HKQuantitySample represents.
 	Count int64 `protobuf:"varint,11,opt,name=count,proto3" json:"count,omitempty"`
 	// Populated only for workout samples (HKWorkout).
-	Workout       *Workout `protobuf:"bytes,12,opt,name=workout,proto3" json:"workout,omitempty"`
+	Workout *Workout `protobuf:"bytes,12,opt,name=workout,proto3" json:"workout,omitempty"`
+	// Data for kinds that don't fit value + unit: paired blood pressure,
+	// ECGs, audiograms, State of Mind and the profile. Unset for quantity,
+	// category and workout samples.
+	Detail        *RecordDetail `protobuf:"bytes,13,opt,name=detail,proto3" json:"detail,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -167,6 +171,645 @@ func (x *HealthRecord) GetWorkout() *Workout {
 	return nil
 }
 
+func (x *HealthRecord) GetDetail() *RecordDetail {
+	if x != nil {
+		return x.Detail
+	}
+	return nil
+}
+
+type RecordDetail struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Kind:
+	//
+	//	*RecordDetail_BloodPressure
+	//	*RecordDetail_Electrocardiogram
+	//	*RecordDetail_Audiogram
+	//	*RecordDetail_StateOfMind
+	//	*RecordDetail_Profile
+	Kind          isRecordDetail_Kind `protobuf_oneof:"kind"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RecordDetail) Reset() {
+	*x = RecordDetail{}
+	mi := &file_health_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RecordDetail) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RecordDetail) ProtoMessage() {}
+
+func (x *RecordDetail) ProtoReflect() protoreflect.Message {
+	mi := &file_health_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RecordDetail.ProtoReflect.Descriptor instead.
+func (*RecordDetail) Descriptor() ([]byte, []int) {
+	return file_health_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *RecordDetail) GetKind() isRecordDetail_Kind {
+	if x != nil {
+		return x.Kind
+	}
+	return nil
+}
+
+func (x *RecordDetail) GetBloodPressure() *BloodPressure {
+	if x != nil {
+		if x, ok := x.Kind.(*RecordDetail_BloodPressure); ok {
+			return x.BloodPressure
+		}
+	}
+	return nil
+}
+
+func (x *RecordDetail) GetElectrocardiogram() *Electrocardiogram {
+	if x != nil {
+		if x, ok := x.Kind.(*RecordDetail_Electrocardiogram); ok {
+			return x.Electrocardiogram
+		}
+	}
+	return nil
+}
+
+func (x *RecordDetail) GetAudiogram() *Audiogram {
+	if x != nil {
+		if x, ok := x.Kind.(*RecordDetail_Audiogram); ok {
+			return x.Audiogram
+		}
+	}
+	return nil
+}
+
+func (x *RecordDetail) GetStateOfMind() *StateOfMind {
+	if x != nil {
+		if x, ok := x.Kind.(*RecordDetail_StateOfMind); ok {
+			return x.StateOfMind
+		}
+	}
+	return nil
+}
+
+func (x *RecordDetail) GetProfile() *Profile {
+	if x != nil {
+		if x, ok := x.Kind.(*RecordDetail_Profile); ok {
+			return x.Profile
+		}
+	}
+	return nil
+}
+
+type isRecordDetail_Kind interface {
+	isRecordDetail_Kind()
+}
+
+type RecordDetail_BloodPressure struct {
+	BloodPressure *BloodPressure `protobuf:"bytes,1,opt,name=blood_pressure,json=bloodPressure,proto3,oneof"`
+}
+
+type RecordDetail_Electrocardiogram struct {
+	Electrocardiogram *Electrocardiogram `protobuf:"bytes,2,opt,name=electrocardiogram,proto3,oneof"`
+}
+
+type RecordDetail_Audiogram struct {
+	Audiogram *Audiogram `protobuf:"bytes,3,opt,name=audiogram,proto3,oneof"`
+}
+
+type RecordDetail_StateOfMind struct {
+	StateOfMind *StateOfMind `protobuf:"bytes,4,opt,name=state_of_mind,json=stateOfMind,proto3,oneof"`
+}
+
+type RecordDetail_Profile struct {
+	Profile *Profile `protobuf:"bytes,5,opt,name=profile,proto3,oneof"`
+}
+
+func (*RecordDetail_BloodPressure) isRecordDetail_Kind() {}
+
+func (*RecordDetail_Electrocardiogram) isRecordDetail_Kind() {}
+
+func (*RecordDetail_Audiogram) isRecordDetail_Kind() {}
+
+func (*RecordDetail_StateOfMind) isRecordDetail_Kind() {}
+
+func (*RecordDetail_Profile) isRecordDetail_Kind() {}
+
+// One blood pressure reading (HKCorrelation). The two samples it pairs are
+// also exported on their own as BloodPressureSystolic/Diastolic records.
+type BloodPressure struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SystolicMmhg  float64                `protobuf:"fixed64,1,opt,name=systolic_mmhg,json=systolicMmhg,proto3" json:"systolic_mmhg,omitempty"`
+	DiastolicMmhg float64                `protobuf:"fixed64,2,opt,name=diastolic_mmhg,json=diastolicMmhg,proto3" json:"diastolic_mmhg,omitempty"`
+	SystolicUuid  string                 `protobuf:"bytes,3,opt,name=systolic_uuid,json=systolicUuid,proto3" json:"systolic_uuid,omitempty"`
+	DiastolicUuid string                 `protobuf:"bytes,4,opt,name=diastolic_uuid,json=diastolicUuid,proto3" json:"diastolic_uuid,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BloodPressure) Reset() {
+	*x = BloodPressure{}
+	mi := &file_health_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BloodPressure) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BloodPressure) ProtoMessage() {}
+
+func (x *BloodPressure) ProtoReflect() protoreflect.Message {
+	mi := &file_health_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BloodPressure.ProtoReflect.Descriptor instead.
+func (*BloodPressure) Descriptor() ([]byte, []int) {
+	return file_health_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *BloodPressure) GetSystolicMmhg() float64 {
+	if x != nil {
+		return x.SystolicMmhg
+	}
+	return 0
+}
+
+func (x *BloodPressure) GetDiastolicMmhg() float64 {
+	if x != nil {
+		return x.DiastolicMmhg
+	}
+	return 0
+}
+
+func (x *BloodPressure) GetSystolicUuid() string {
+	if x != nil {
+		return x.SystolicUuid
+	}
+	return ""
+}
+
+func (x *BloodPressure) GetDiastolicUuid() string {
+	if x != nil {
+		return x.DiastolicUuid
+	}
+	return ""
+}
+
+// Mirrors HKElectrocardiogram. Enum fields hold the lowerCamel case name,
+// e.g. "sinusRhythm", or "unknown(<raw>)" for values this app doesn't know.
+type Electrocardiogram struct {
+	state                       protoimpl.MessageState `protogen:"open.v1"`
+	Classification              string                 `protobuf:"bytes,1,opt,name=classification,proto3" json:"classification,omitempty"`
+	SymptomsStatus              string                 `protobuf:"bytes,2,opt,name=symptoms_status,json=symptomsStatus,proto3" json:"symptoms_status,omitempty"`
+	AverageHeartRateBpm         float64                `protobuf:"fixed64,3,opt,name=average_heart_rate_bpm,json=averageHeartRateBpm,proto3" json:"average_heart_rate_bpm,omitempty"`
+	SamplingFrequencyHz         float64                `protobuf:"fixed64,4,opt,name=sampling_frequency_hz,json=samplingFrequencyHz,proto3" json:"sampling_frequency_hz,omitempty"`
+	NumberOfVoltageMeasurements int32                  `protobuf:"varint,5,opt,name=number_of_voltage_measurements,json=numberOfVoltageMeasurements,proto3" json:"number_of_voltage_measurements,omitempty"`
+	// Lead I-like voltages in microvolts, one per 1/sampling_frequency_hz
+	// seconds from the start of the recording.
+	VoltagesMicrovolts []float32 `protobuf:"fixed32,6,rep,packed,name=voltages_microvolts,json=voltagesMicrovolts,proto3" json:"voltages_microvolts,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *Electrocardiogram) Reset() {
+	*x = Electrocardiogram{}
+	mi := &file_health_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Electrocardiogram) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Electrocardiogram) ProtoMessage() {}
+
+func (x *Electrocardiogram) ProtoReflect() protoreflect.Message {
+	mi := &file_health_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Electrocardiogram.ProtoReflect.Descriptor instead.
+func (*Electrocardiogram) Descriptor() ([]byte, []int) {
+	return file_health_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Electrocardiogram) GetClassification() string {
+	if x != nil {
+		return x.Classification
+	}
+	return ""
+}
+
+func (x *Electrocardiogram) GetSymptomsStatus() string {
+	if x != nil {
+		return x.SymptomsStatus
+	}
+	return ""
+}
+
+func (x *Electrocardiogram) GetAverageHeartRateBpm() float64 {
+	if x != nil {
+		return x.AverageHeartRateBpm
+	}
+	return 0
+}
+
+func (x *Electrocardiogram) GetSamplingFrequencyHz() float64 {
+	if x != nil {
+		return x.SamplingFrequencyHz
+	}
+	return 0
+}
+
+func (x *Electrocardiogram) GetNumberOfVoltageMeasurements() int32 {
+	if x != nil {
+		return x.NumberOfVoltageMeasurements
+	}
+	return 0
+}
+
+func (x *Electrocardiogram) GetVoltagesMicrovolts() []float32 {
+	if x != nil {
+		return x.VoltagesMicrovolts
+	}
+	return nil
+}
+
+// Mirrors HKAudiogramSample.
+type Audiogram struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Points        []*AudiogramPoint      `protobuf:"bytes,1,rep,name=points,proto3" json:"points,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Audiogram) Reset() {
+	*x = Audiogram{}
+	mi := &file_health_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Audiogram) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Audiogram) ProtoMessage() {}
+
+func (x *Audiogram) ProtoReflect() protoreflect.Message {
+	mi := &file_health_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Audiogram.ProtoReflect.Descriptor instead.
+func (*Audiogram) Descriptor() ([]byte, []int) {
+	return file_health_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *Audiogram) GetPoints() []*AudiogramPoint {
+	if x != nil {
+		return x.Points
+	}
+	return nil
+}
+
+type AudiogramPoint struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FrequencyHz   float64                `protobuf:"fixed64,1,opt,name=frequency_hz,json=frequencyHz,proto3" json:"frequency_hz,omitempty"`
+	Tests         []*AudiogramTest       `protobuf:"bytes,2,rep,name=tests,proto3" json:"tests,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AudiogramPoint) Reset() {
+	*x = AudiogramPoint{}
+	mi := &file_health_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AudiogramPoint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AudiogramPoint) ProtoMessage() {}
+
+func (x *AudiogramPoint) ProtoReflect() protoreflect.Message {
+	mi := &file_health_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AudiogramPoint.ProtoReflect.Descriptor instead.
+func (*AudiogramPoint) Descriptor() ([]byte, []int) {
+	return file_health_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *AudiogramPoint) GetFrequencyHz() float64 {
+	if x != nil {
+		return x.FrequencyHz
+	}
+	return 0
+}
+
+func (x *AudiogramPoint) GetTests() []*AudiogramTest {
+	if x != nil {
+		return x.Tests
+	}
+	return nil
+}
+
+type AudiogramTest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Side            string                 `protobuf:"bytes,1,opt,name=side,proto3" json:"side,omitempty"`             // "left" or "right"
+	Conduction      string                 `protobuf:"bytes,2,opt,name=conduction,proto3" json:"conduction,omitempty"` // "air"
+	SensitivityDbhl float64                `protobuf:"fixed64,3,opt,name=sensitivity_dbhl,json=sensitivityDbhl,proto3" json:"sensitivity_dbhl,omitempty"`
+	Masked          bool                   `protobuf:"varint,4,opt,name=masked,proto3" json:"masked,omitempty"`
+	ClampLowerDbhl  *float64               `protobuf:"fixed64,5,opt,name=clamp_lower_dbhl,json=clampLowerDbhl,proto3,oneof" json:"clamp_lower_dbhl,omitempty"`
+	ClampUpperDbhl  *float64               `protobuf:"fixed64,6,opt,name=clamp_upper_dbhl,json=clampUpperDbhl,proto3,oneof" json:"clamp_upper_dbhl,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *AudiogramTest) Reset() {
+	*x = AudiogramTest{}
+	mi := &file_health_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AudiogramTest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AudiogramTest) ProtoMessage() {}
+
+func (x *AudiogramTest) ProtoReflect() protoreflect.Message {
+	mi := &file_health_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AudiogramTest.ProtoReflect.Descriptor instead.
+func (*AudiogramTest) Descriptor() ([]byte, []int) {
+	return file_health_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *AudiogramTest) GetSide() string {
+	if x != nil {
+		return x.Side
+	}
+	return ""
+}
+
+func (x *AudiogramTest) GetConduction() string {
+	if x != nil {
+		return x.Conduction
+	}
+	return ""
+}
+
+func (x *AudiogramTest) GetSensitivityDbhl() float64 {
+	if x != nil {
+		return x.SensitivityDbhl
+	}
+	return 0
+}
+
+func (x *AudiogramTest) GetMasked() bool {
+	if x != nil {
+		return x.Masked
+	}
+	return false
+}
+
+func (x *AudiogramTest) GetClampLowerDbhl() float64 {
+	if x != nil && x.ClampLowerDbhl != nil {
+		return *x.ClampLowerDbhl
+	}
+	return 0
+}
+
+func (x *AudiogramTest) GetClampUpperDbhl() float64 {
+	if x != nil && x.ClampUpperDbhl != nil {
+		return *x.ClampUpperDbhl
+	}
+	return 0
+}
+
+// Mirrors HKStateOfMind. Enum values are lowerCamel case names.
+type StateOfMind struct {
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	Kind                  string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`         // "momentaryEmotion" or "dailyMood"
+	Valence               float64                `protobuf:"fixed64,2,opt,name=valence,proto3" json:"valence,omitempty"` // -1.0 (very unpleasant) to 1.0 (very pleasant)
+	ValenceClassification string                 `protobuf:"bytes,3,opt,name=valence_classification,json=valenceClassification,proto3" json:"valence_classification,omitempty"`
+	Labels                []string               `protobuf:"bytes,4,rep,name=labels,proto3" json:"labels,omitempty"`
+	Associations          []string               `protobuf:"bytes,5,rep,name=associations,proto3" json:"associations,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *StateOfMind) Reset() {
+	*x = StateOfMind{}
+	mi := &file_health_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StateOfMind) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StateOfMind) ProtoMessage() {}
+
+func (x *StateOfMind) ProtoReflect() protoreflect.Message {
+	mi := &file_health_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StateOfMind.ProtoReflect.Descriptor instead.
+func (*StateOfMind) Descriptor() ([]byte, []int) {
+	return file_health_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *StateOfMind) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *StateOfMind) GetValence() float64 {
+	if x != nil {
+		return x.Valence
+	}
+	return 0
+}
+
+func (x *StateOfMind) GetValenceClassification() string {
+	if x != nil {
+		return x.ValenceClassification
+	}
+	return ""
+}
+
+func (x *StateOfMind) GetLabels() []string {
+	if x != nil {
+		return x.Labels
+	}
+	return nil
+}
+
+func (x *StateOfMind) GetAssociations() []string {
+	if x != nil {
+		return x.Associations
+	}
+	return nil
+}
+
+// HealthKit characteristics. They have no history, so the export holds one
+// current snapshot. Empty fields are unset in Health or not shared.
+type Profile struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	BirthDate           string                 `protobuf:"bytes,1,opt,name=birth_date,json=birthDate,proto3" json:"birth_date,omitempty"` // YYYY-MM-DD
+	BiologicalSex       string                 `protobuf:"bytes,2,opt,name=biological_sex,json=biologicalSex,proto3" json:"biological_sex,omitempty"`
+	BloodType           string                 `protobuf:"bytes,3,opt,name=blood_type,json=bloodType,proto3" json:"blood_type,omitempty"`                                 // e.g. "aPositive"
+	FitzpatrickSkinType string                 `protobuf:"bytes,4,opt,name=fitzpatrick_skin_type,json=fitzpatrickSkinType,proto3" json:"fitzpatrick_skin_type,omitempty"` // "I" through "VI"
+	WheelchairUse       string                 `protobuf:"bytes,5,opt,name=wheelchair_use,json=wheelchairUse,proto3" json:"wheelchair_use,omitempty"`
+	ActivityMoveMode    string                 `protobuf:"bytes,6,opt,name=activity_move_mode,json=activityMoveMode,proto3" json:"activity_move_mode,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *Profile) Reset() {
+	*x = Profile{}
+	mi := &file_health_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Profile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Profile) ProtoMessage() {}
+
+func (x *Profile) ProtoReflect() protoreflect.Message {
+	mi := &file_health_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Profile.ProtoReflect.Descriptor instead.
+func (*Profile) Descriptor() ([]byte, []int) {
+	return file_health_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *Profile) GetBirthDate() string {
+	if x != nil {
+		return x.BirthDate
+	}
+	return ""
+}
+
+func (x *Profile) GetBiologicalSex() string {
+	if x != nil {
+		return x.BiologicalSex
+	}
+	return ""
+}
+
+func (x *Profile) GetBloodType() string {
+	if x != nil {
+		return x.BloodType
+	}
+	return ""
+}
+
+func (x *Profile) GetFitzpatrickSkinType() string {
+	if x != nil {
+		return x.FitzpatrickSkinType
+	}
+	return ""
+}
+
+func (x *Profile) GetWheelchairUse() string {
+	if x != nil {
+		return x.WheelchairUse
+	}
+	return ""
+}
+
+func (x *Profile) GetActivityMoveMode() string {
+	if x != nil {
+		return x.ActivityMoveMode
+	}
+	return ""
+}
+
 // Mirrors HKSourceRevision: the originating app/source and its versions.
 type SourceRevision struct {
 	state                  protoimpl.MessageState `protogen:"open.v1"`
@@ -180,7 +823,7 @@ type SourceRevision struct {
 
 func (x *SourceRevision) Reset() {
 	*x = SourceRevision{}
-	mi := &file_health_proto_msgTypes[1]
+	mi := &file_health_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -192,7 +835,7 @@ func (x *SourceRevision) String() string {
 func (*SourceRevision) ProtoMessage() {}
 
 func (x *SourceRevision) ProtoReflect() protoreflect.Message {
-	mi := &file_health_proto_msgTypes[1]
+	mi := &file_health_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -205,7 +848,7 @@ func (x *SourceRevision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceRevision.ProtoReflect.Descriptor instead.
 func (*SourceRevision) Descriptor() ([]byte, []int) {
-	return file_health_proto_rawDescGZIP(), []int{1}
+	return file_health_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SourceRevision) GetName() string {
@@ -253,7 +896,7 @@ type Device struct {
 
 func (x *Device) Reset() {
 	*x = Device{}
-	mi := &file_health_proto_msgTypes[2]
+	mi := &file_health_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -265,7 +908,7 @@ func (x *Device) String() string {
 func (*Device) ProtoMessage() {}
 
 func (x *Device) ProtoReflect() protoreflect.Message {
-	mi := &file_health_proto_msgTypes[2]
+	mi := &file_health_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -278,7 +921,7 @@ func (x *Device) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Device.ProtoReflect.Descriptor instead.
 func (*Device) Descriptor() ([]byte, []int) {
-	return file_health_proto_rawDescGZIP(), []int{2}
+	return file_health_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Device) GetName() string {
@@ -356,7 +999,7 @@ type Workout struct {
 
 func (x *Workout) Reset() {
 	*x = Workout{}
-	mi := &file_health_proto_msgTypes[3]
+	mi := &file_health_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -368,7 +1011,7 @@ func (x *Workout) String() string {
 func (*Workout) ProtoMessage() {}
 
 func (x *Workout) ProtoReflect() protoreflect.Message {
-	mi := &file_health_proto_msgTypes[3]
+	mi := &file_health_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -381,7 +1024,7 @@ func (x *Workout) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Workout.ProtoReflect.Descriptor instead.
 func (*Workout) Descriptor() ([]byte, []int) {
-	return file_health_proto_rawDescGZIP(), []int{3}
+	return file_health_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Workout) GetActivityType() uint64 {
@@ -446,7 +1089,7 @@ type WorkoutEvent struct {
 
 func (x *WorkoutEvent) Reset() {
 	*x = WorkoutEvent{}
-	mi := &file_health_proto_msgTypes[4]
+	mi := &file_health_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -458,7 +1101,7 @@ func (x *WorkoutEvent) String() string {
 func (*WorkoutEvent) ProtoMessage() {}
 
 func (x *WorkoutEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_health_proto_msgTypes[4]
+	mi := &file_health_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -471,7 +1114,7 @@ func (x *WorkoutEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkoutEvent.ProtoReflect.Descriptor instead.
 func (*WorkoutEvent) Descriptor() ([]byte, []int) {
-	return file_health_proto_rawDescGZIP(), []int{4}
+	return file_health_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *WorkoutEvent) GetType() int64 {
@@ -508,7 +1151,7 @@ type HealthExportPayload struct {
 
 func (x *HealthExportPayload) Reset() {
 	*x = HealthExportPayload{}
-	mi := &file_health_proto_msgTypes[5]
+	mi := &file_health_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -520,7 +1163,7 @@ func (x *HealthExportPayload) String() string {
 func (*HealthExportPayload) ProtoMessage() {}
 
 func (x *HealthExportPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_health_proto_msgTypes[5]
+	mi := &file_health_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -533,7 +1176,7 @@ func (x *HealthExportPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthExportPayload.ProtoReflect.Descriptor instead.
 func (*HealthExportPayload) Descriptor() ([]byte, []int) {
-	return file_health_proto_rawDescGZIP(), []int{5}
+	return file_health_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *HealthExportPayload) GetUserId() string {
@@ -561,7 +1204,7 @@ var File_health_proto protoreflect.FileDescriptor
 
 const file_health_proto_rawDesc = "" +
 	"\n" +
-	"\fhealth.proto\x12\x06health\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb3\x04\n" +
+	"\fhealth.proto\x12\x06health\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe1\x04\n" +
 	"\fHealthRecord\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x01R\x05value\x12\x12\n" +
@@ -576,10 +1219,61 @@ const file_health_proto_rawDesc = "" +
 	"\bmetadata\x18\n" +
 	" \x03(\v2\".health.HealthRecord.MetadataEntryR\bmetadata\x12\x14\n" +
 	"\x05count\x18\v \x01(\x03R\x05count\x12)\n" +
-	"\aworkout\x18\f \x01(\v2\x0f.health.WorkoutR\aworkout\x1a;\n" +
+	"\aworkout\x18\f \x01(\v2\x0f.health.WorkoutR\aworkout\x12,\n" +
+	"\x06detail\x18\r \x01(\v2\x14.health.RecordDetailR\x06detail\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa5\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbc\x02\n" +
+	"\fRecordDetail\x12>\n" +
+	"\x0eblood_pressure\x18\x01 \x01(\v2\x15.health.BloodPressureH\x00R\rbloodPressure\x12I\n" +
+	"\x11electrocardiogram\x18\x02 \x01(\v2\x19.health.ElectrocardiogramH\x00R\x11electrocardiogram\x121\n" +
+	"\taudiogram\x18\x03 \x01(\v2\x11.health.AudiogramH\x00R\taudiogram\x129\n" +
+	"\rstate_of_mind\x18\x04 \x01(\v2\x13.health.StateOfMindH\x00R\vstateOfMind\x12+\n" +
+	"\aprofile\x18\x05 \x01(\v2\x0f.health.ProfileH\x00R\aprofileB\x06\n" +
+	"\x04kind\"\xa7\x01\n" +
+	"\rBloodPressure\x12#\n" +
+	"\rsystolic_mmhg\x18\x01 \x01(\x01R\fsystolicMmhg\x12%\n" +
+	"\x0ediastolic_mmhg\x18\x02 \x01(\x01R\rdiastolicMmhg\x12#\n" +
+	"\rsystolic_uuid\x18\x03 \x01(\tR\fsystolicUuid\x12%\n" +
+	"\x0ediastolic_uuid\x18\x04 \x01(\tR\rdiastolicUuid\"\xc3\x02\n" +
+	"\x11Electrocardiogram\x12&\n" +
+	"\x0eclassification\x18\x01 \x01(\tR\x0eclassification\x12'\n" +
+	"\x0fsymptoms_status\x18\x02 \x01(\tR\x0esymptomsStatus\x123\n" +
+	"\x16average_heart_rate_bpm\x18\x03 \x01(\x01R\x13averageHeartRateBpm\x122\n" +
+	"\x15sampling_frequency_hz\x18\x04 \x01(\x01R\x13samplingFrequencyHz\x12C\n" +
+	"\x1enumber_of_voltage_measurements\x18\x05 \x01(\x05R\x1bnumberOfVoltageMeasurements\x12/\n" +
+	"\x13voltages_microvolts\x18\x06 \x03(\x02R\x12voltagesMicrovolts\";\n" +
+	"\tAudiogram\x12.\n" +
+	"\x06points\x18\x01 \x03(\v2\x16.health.AudiogramPointR\x06points\"`\n" +
+	"\x0eAudiogramPoint\x12!\n" +
+	"\ffrequency_hz\x18\x01 \x01(\x01R\vfrequencyHz\x12+\n" +
+	"\x05tests\x18\x02 \x03(\v2\x15.health.AudiogramTestR\x05tests\"\x8e\x02\n" +
+	"\rAudiogramTest\x12\x12\n" +
+	"\x04side\x18\x01 \x01(\tR\x04side\x12\x1e\n" +
+	"\n" +
+	"conduction\x18\x02 \x01(\tR\n" +
+	"conduction\x12)\n" +
+	"\x10sensitivity_dbhl\x18\x03 \x01(\x01R\x0fsensitivityDbhl\x12\x16\n" +
+	"\x06masked\x18\x04 \x01(\bR\x06masked\x12-\n" +
+	"\x10clamp_lower_dbhl\x18\x05 \x01(\x01H\x00R\x0eclampLowerDbhl\x88\x01\x01\x12-\n" +
+	"\x10clamp_upper_dbhl\x18\x06 \x01(\x01H\x01R\x0eclampUpperDbhl\x88\x01\x01B\x13\n" +
+	"\x11_clamp_lower_dbhlB\x13\n" +
+	"\x11_clamp_upper_dbhl\"\xae\x01\n" +
+	"\vStateOfMind\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x18\n" +
+	"\avalence\x18\x02 \x01(\x01R\avalence\x125\n" +
+	"\x16valence_classification\x18\x03 \x01(\tR\x15valenceClassification\x12\x16\n" +
+	"\x06labels\x18\x04 \x03(\tR\x06labels\x12\"\n" +
+	"\fassociations\x18\x05 \x03(\tR\fassociations\"\xf7\x01\n" +
+	"\aProfile\x12\x1d\n" +
+	"\n" +
+	"birth_date\x18\x01 \x01(\tR\tbirthDate\x12%\n" +
+	"\x0ebiological_sex\x18\x02 \x01(\tR\rbiologicalSex\x12\x1d\n" +
+	"\n" +
+	"blood_type\x18\x03 \x01(\tR\tbloodType\x122\n" +
+	"\x15fitzpatrick_skin_type\x18\x04 \x01(\tR\x13fitzpatrickSkinType\x12%\n" +
+	"\x0ewheelchair_use\x18\x05 \x01(\tR\rwheelchairUse\x12,\n" +
+	"\x12activity_move_mode\x18\x06 \x01(\tR\x10activityMoveMode\"\xa5\x01\n" +
 	"\x0eSourceRevision\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12+\n" +
 	"\x11bundle_identifier\x18\x02 \x01(\tR\x10bundleIdentifier\x12\x18\n" +
@@ -624,34 +1318,50 @@ func file_health_proto_rawDescGZIP() []byte {
 	return file_health_proto_rawDescData
 }
 
-var file_health_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_health_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_health_proto_goTypes = []any{
 	(*HealthRecord)(nil),          // 0: health.HealthRecord
-	(*SourceRevision)(nil),        // 1: health.SourceRevision
-	(*Device)(nil),                // 2: health.Device
-	(*Workout)(nil),               // 3: health.Workout
-	(*WorkoutEvent)(nil),          // 4: health.WorkoutEvent
-	(*HealthExportPayload)(nil),   // 5: health.HealthExportPayload
-	nil,                           // 6: health.HealthRecord.MetadataEntry
-	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
+	(*RecordDetail)(nil),          // 1: health.RecordDetail
+	(*BloodPressure)(nil),         // 2: health.BloodPressure
+	(*Electrocardiogram)(nil),     // 3: health.Electrocardiogram
+	(*Audiogram)(nil),             // 4: health.Audiogram
+	(*AudiogramPoint)(nil),        // 5: health.AudiogramPoint
+	(*AudiogramTest)(nil),         // 6: health.AudiogramTest
+	(*StateOfMind)(nil),           // 7: health.StateOfMind
+	(*Profile)(nil),               // 8: health.Profile
+	(*SourceRevision)(nil),        // 9: health.SourceRevision
+	(*Device)(nil),                // 10: health.Device
+	(*Workout)(nil),               // 11: health.Workout
+	(*WorkoutEvent)(nil),          // 12: health.WorkoutEvent
+	(*HealthExportPayload)(nil),   // 13: health.HealthExportPayload
+	nil,                           // 14: health.HealthRecord.MetadataEntry
+	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
 }
 var file_health_proto_depIdxs = []int32{
-	7,  // 0: health.HealthRecord.timestamp:type_name -> google.protobuf.Timestamp
-	7,  // 1: health.HealthRecord.start_date:type_name -> google.protobuf.Timestamp
-	7,  // 2: health.HealthRecord.end_date:type_name -> google.protobuf.Timestamp
-	1,  // 3: health.HealthRecord.source_revision:type_name -> health.SourceRevision
-	2,  // 4: health.HealthRecord.device:type_name -> health.Device
-	6,  // 5: health.HealthRecord.metadata:type_name -> health.HealthRecord.MetadataEntry
-	3,  // 6: health.HealthRecord.workout:type_name -> health.Workout
-	4,  // 7: health.Workout.events:type_name -> health.WorkoutEvent
-	7,  // 8: health.WorkoutEvent.start_date:type_name -> google.protobuf.Timestamp
-	7,  // 9: health.WorkoutEvent.end_date:type_name -> google.protobuf.Timestamp
-	0,  // 10: health.HealthExportPayload.records:type_name -> health.HealthRecord
-	11, // [11:11] is the sub-list for method output_type
-	11, // [11:11] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	15, // 0: health.HealthRecord.timestamp:type_name -> google.protobuf.Timestamp
+	15, // 1: health.HealthRecord.start_date:type_name -> google.protobuf.Timestamp
+	15, // 2: health.HealthRecord.end_date:type_name -> google.protobuf.Timestamp
+	9,  // 3: health.HealthRecord.source_revision:type_name -> health.SourceRevision
+	10, // 4: health.HealthRecord.device:type_name -> health.Device
+	14, // 5: health.HealthRecord.metadata:type_name -> health.HealthRecord.MetadataEntry
+	11, // 6: health.HealthRecord.workout:type_name -> health.Workout
+	1,  // 7: health.HealthRecord.detail:type_name -> health.RecordDetail
+	2,  // 8: health.RecordDetail.blood_pressure:type_name -> health.BloodPressure
+	3,  // 9: health.RecordDetail.electrocardiogram:type_name -> health.Electrocardiogram
+	4,  // 10: health.RecordDetail.audiogram:type_name -> health.Audiogram
+	7,  // 11: health.RecordDetail.state_of_mind:type_name -> health.StateOfMind
+	8,  // 12: health.RecordDetail.profile:type_name -> health.Profile
+	5,  // 13: health.Audiogram.points:type_name -> health.AudiogramPoint
+	6,  // 14: health.AudiogramPoint.tests:type_name -> health.AudiogramTest
+	12, // 15: health.Workout.events:type_name -> health.WorkoutEvent
+	15, // 16: health.WorkoutEvent.start_date:type_name -> google.protobuf.Timestamp
+	15, // 17: health.WorkoutEvent.end_date:type_name -> google.protobuf.Timestamp
+	0,  // 18: health.HealthExportPayload.records:type_name -> health.HealthRecord
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_health_proto_init() }
@@ -659,13 +1369,21 @@ func file_health_proto_init() {
 	if File_health_proto != nil {
 		return
 	}
+	file_health_proto_msgTypes[1].OneofWrappers = []any{
+		(*RecordDetail_BloodPressure)(nil),
+		(*RecordDetail_Electrocardiogram)(nil),
+		(*RecordDetail_Audiogram)(nil),
+		(*RecordDetail_StateOfMind)(nil),
+		(*RecordDetail_Profile)(nil),
+	}
+	file_health_proto_msgTypes[6].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_health_proto_rawDesc), len(file_health_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

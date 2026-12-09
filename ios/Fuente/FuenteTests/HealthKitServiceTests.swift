@@ -38,11 +38,18 @@ struct HealthKitServiceTests {
             HKCategoryType.categoryType(forIdentifier: $0)
         }
 
-        // Workout type is always added alongside the resolvable quantity and
-        // category types, with no overlap between the groups.
-        #expect(types.contains(HKObjectType.workoutType()))
+        // Workouts, ECGs, audiograms and State of Mind are always added
+        // alongside the resolvable quantity and category types, with no
+        // overlap between the groups.
+        let special: [HKSampleType] = [
+            HKObjectType.workoutType(), HKObjectType.electrocardiogramType(),
+            HKObjectType.audiogramSampleType(), HKObjectType.stateOfMindType()
+        ]
+        for type in special {
+            #expect(types.contains(type))
+        }
         let newer = service.newerQuantityTypes.count + service.newerCategoryTypes.count
-        #expect(types.count == expectedQuantity.count + expectedCategory.count + newer + 1)
+        #expect(types.count == expectedQuantity.count + expectedCategory.count + newer + special.count)
 
         for type in expectedQuantity {
             #expect(types.contains(type))
@@ -87,5 +94,17 @@ struct HealthKitServiceTests {
             let unit = HealthRecordMapper.preferredUnit(for: type)
             #expect(type.is(compatibleWith: unit), "\(id.rawValue) is not compatible with \(unit.unitString)")
         }
+    }
+
+    // The blood pressure correlation can't be requested (doing so crashes),
+    // so it's synced but never part of the authorization request.
+    @Test func bloodPressureIsSyncedButNotRequested() {
+        let service = HealthKitService()
+        let bloodPressure = HKCorrelationType(.bloodPressure)
+
+        #expect(!service.typesToRead.contains(bloodPressure))
+        #expect(service.typesToSync.contains(bloodPressure))
+        #expect(Set(service.typesToSync) == service.typesToRead.union([bloodPressure]))
+        #expect(service.typesToSync.map(\.identifier) == service.typesToSync.map(\.identifier).sorted())
     }
 }

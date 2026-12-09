@@ -122,11 +122,248 @@ nonisolated struct Health_HealthRecord: @unchecked Sendable {
   /// Clears the value of `workout`. Subsequent reads from it will return its default value.
   mutating func clearWorkout() {_uniqueStorage()._workout = nil}
 
+  /// Data for kinds that don't fit value + unit: paired blood pressure,
+  /// ECGs, audiograms, State of Mind and the profile. Unset for quantity,
+  /// category and workout samples.
+  var detail: Health_RecordDetail {
+    get {_storage._detail ?? Health_RecordDetail()}
+    set {_uniqueStorage()._detail = newValue}
+  }
+  /// Returns true if `detail` has been explicitly set.
+  var hasDetail: Bool {_storage._detail != nil}
+  /// Clears the value of `detail`. Subsequent reads from it will return its default value.
+  mutating func clearDetail() {_uniqueStorage()._detail = nil}
+
   var unknownFields = SwiftProtobuf.UnknownStorage()
 
   init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+nonisolated struct Health_RecordDetail: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  var kind: Health_RecordDetail.OneOf_Kind? = nil
+
+  var bloodPressure: Health_BloodPressure {
+    get {
+      if case .bloodPressure(let v)? = kind {return v}
+      return Health_BloodPressure()
+    }
+    set {kind = .bloodPressure(newValue)}
+  }
+
+  var electrocardiogram: Health_Electrocardiogram {
+    get {
+      if case .electrocardiogram(let v)? = kind {return v}
+      return Health_Electrocardiogram()
+    }
+    set {kind = .electrocardiogram(newValue)}
+  }
+
+  var audiogram: Health_Audiogram {
+    get {
+      if case .audiogram(let v)? = kind {return v}
+      return Health_Audiogram()
+    }
+    set {kind = .audiogram(newValue)}
+  }
+
+  var stateOfMind: Health_StateOfMind {
+    get {
+      if case .stateOfMind(let v)? = kind {return v}
+      return Health_StateOfMind()
+    }
+    set {kind = .stateOfMind(newValue)}
+  }
+
+  var profile: Health_Profile {
+    get {
+      if case .profile(let v)? = kind {return v}
+      return Health_Profile()
+    }
+    set {kind = .profile(newValue)}
+  }
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  nonisolated enum OneOf_Kind: Equatable, Sendable {
+    case bloodPressure(Health_BloodPressure)
+    case electrocardiogram(Health_Electrocardiogram)
+    case audiogram(Health_Audiogram)
+    case stateOfMind(Health_StateOfMind)
+    case profile(Health_Profile)
+
+  }
+
+  init() {}
+}
+
+/// One blood pressure reading (HKCorrelation). The two samples it pairs are
+/// also exported on their own as BloodPressureSystolic/Diastolic records.
+nonisolated struct Health_BloodPressure: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  var systolicMmhg: Double = 0
+
+  var diastolicMmhg: Double = 0
+
+  var systolicUuid: String = String()
+
+  var diastolicUuid: String = String()
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  init() {}
+}
+
+/// Mirrors HKElectrocardiogram. Enum fields hold the lowerCamel case name,
+/// e.g. "sinusRhythm", or "unknown(<raw>)" for values this app doesn't know.
+nonisolated struct Health_Electrocardiogram: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  var classification: String = String()
+
+  var symptomsStatus: String = String()
+
+  var averageHeartRateBpm: Double = 0
+
+  var samplingFrequencyHz: Double = 0
+
+  var numberOfVoltageMeasurements: Int32 = 0
+
+  /// Lead I-like voltages in microvolts, one per 1/sampling_frequency_hz
+  /// seconds from the start of the recording.
+  var voltagesMicrovolts: [Float] = []
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  init() {}
+}
+
+/// Mirrors HKAudiogramSample.
+nonisolated struct Health_Audiogram: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  var points: [Health_AudiogramPoint] = []
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  init() {}
+}
+
+nonisolated struct Health_AudiogramPoint: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  var frequencyHz: Double = 0
+
+  var tests: [Health_AudiogramTest] = []
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  init() {}
+}
+
+nonisolated struct Health_AudiogramTest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// "left" or "right"
+  var side: String = String()
+
+  /// "air"
+  var conduction: String = String()
+
+  var sensitivityDbhl: Double = 0
+
+  var masked: Bool = false
+
+  var clampLowerDbhl: Double {
+    get {_clampLowerDbhl ?? 0}
+    set {_clampLowerDbhl = newValue}
+  }
+  /// Returns true if `clampLowerDbhl` has been explicitly set.
+  var hasClampLowerDbhl: Bool {self._clampLowerDbhl != nil}
+  /// Clears the value of `clampLowerDbhl`. Subsequent reads from it will return its default value.
+  mutating func clearClampLowerDbhl() {self._clampLowerDbhl = nil}
+
+  var clampUpperDbhl: Double {
+    get {_clampUpperDbhl ?? 0}
+    set {_clampUpperDbhl = newValue}
+  }
+  /// Returns true if `clampUpperDbhl` has been explicitly set.
+  var hasClampUpperDbhl: Bool {self._clampUpperDbhl != nil}
+  /// Clears the value of `clampUpperDbhl`. Subsequent reads from it will return its default value.
+  mutating func clearClampUpperDbhl() {self._clampUpperDbhl = nil}
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  init() {}
+
+  fileprivate var _clampLowerDbhl: Double? = nil
+  fileprivate var _clampUpperDbhl: Double? = nil
+}
+
+/// Mirrors HKStateOfMind. Enum values are lowerCamel case names.
+nonisolated struct Health_StateOfMind: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// "momentaryEmotion" or "dailyMood"
+  var kind: String = String()
+
+  /// -1.0 (very unpleasant) to 1.0 (very pleasant)
+  var valence: Double = 0
+
+  var valenceClassification: String = String()
+
+  var labels: [String] = []
+
+  var associations: [String] = []
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  init() {}
+}
+
+/// HealthKit characteristics. They have no history, so the export holds one
+/// current snapshot. Empty fields are unset in Health or not shared.
+nonisolated struct Health_Profile: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// YYYY-MM-DD
+  var birthDate: String = String()
+
+  var biologicalSex: String = String()
+
+  /// e.g. "aPositive"
+  var bloodType: String = String()
+
+  /// "I" through "VI"
+  var fitzpatrickSkinType: String = String()
+
+  var wheelchairUse: String = String()
+
+  var activityMoveMode: String = String()
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  init() {}
 }
 
 /// Mirrors HKSourceRevision: the originating app/source and its versions.
@@ -265,7 +502,7 @@ fileprivate nonisolated let _protobuf_package = "health"
 
 nonisolated extension Health_HealthRecord: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".HealthRecord"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{1}value\0\u{1}unit\0\u{1}timestamp\0\u{1}uuid\0\u{3}start_date\0\u{3}end_date\0\u{3}source_revision\0\u{1}device\0\u{1}metadata\0\u{1}count\0\u{1}workout\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{1}value\0\u{1}unit\0\u{1}timestamp\0\u{1}uuid\0\u{3}start_date\0\u{3}end_date\0\u{3}source_revision\0\u{1}device\0\u{1}metadata\0\u{1}count\0\u{1}workout\0\u{1}detail\0")
 
   fileprivate class _StorageClass {
     var _type: String = String()
@@ -280,6 +517,7 @@ nonisolated extension Health_HealthRecord: SwiftProtobuf.Message, SwiftProtobuf.
     var _metadata: Dictionary<String,String> = [:]
     var _count: Int64 = 0
     var _workout: Health_Workout? = nil
+    var _detail: Health_RecordDetail? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -302,6 +540,7 @@ nonisolated extension Health_HealthRecord: SwiftProtobuf.Message, SwiftProtobuf.
       _metadata = source._metadata
       _count = source._count
       _workout = source._workout
+      _detail = source._detail
     }
   }
 
@@ -332,6 +571,7 @@ nonisolated extension Health_HealthRecord: SwiftProtobuf.Message, SwiftProtobuf.
         case 10: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &_storage._metadata) }()
         case 11: try { try decoder.decodeSingularInt64Field(value: &_storage._count) }()
         case 12: try { try decoder.decodeSingularMessageField(value: &_storage._workout) }()
+        case 13: try { try decoder.decodeSingularMessageField(value: &_storage._detail) }()
         default: break
         }
       }
@@ -380,6 +620,9 @@ nonisolated extension Health_HealthRecord: SwiftProtobuf.Message, SwiftProtobuf.
       try { if let v = _storage._workout {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
       } }()
+      try { if let v = _storage._detail {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -401,10 +644,458 @@ nonisolated extension Health_HealthRecord: SwiftProtobuf.Message, SwiftProtobuf.
         if _storage._metadata != rhs_storage._metadata {return false}
         if _storage._count != rhs_storage._count {return false}
         if _storage._workout != rhs_storage._workout {return false}
+        if _storage._detail != rhs_storage._detail {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Health_RecordDetail: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".RecordDetail"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}blood_pressure\0\u{1}electrocardiogram\0\u{1}audiogram\0\u{3}state_of_mind\0\u{1}profile\0")
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try {
+        var v: Health_BloodPressure?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .bloodPressure(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .bloodPressure(v)
+        }
+      }()
+      case 2: try {
+        var v: Health_Electrocardiogram?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .electrocardiogram(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .electrocardiogram(v)
+        }
+      }()
+      case 3: try {
+        var v: Health_Audiogram?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .audiogram(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .audiogram(v)
+        }
+      }()
+      case 4: try {
+        var v: Health_StateOfMind?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .stateOfMind(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .stateOfMind(v)
+        }
+      }()
+      case 5: try {
+        var v: Health_Profile?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .profile(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .profile(v)
+        }
+      }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    switch self.kind {
+    case .bloodPressure?: try {
+      guard case .bloodPressure(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    }()
+    case .electrocardiogram?: try {
+      guard case .electrocardiogram(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    }()
+    case .audiogram?: try {
+      guard case .audiogram(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    }()
+    case .stateOfMind?: try {
+      guard case .stateOfMind(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    }()
+    case .profile?: try {
+      guard case .profile(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    }()
+    case nil: break
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Health_RecordDetail, rhs: Health_RecordDetail) -> Bool {
+    if lhs.kind != rhs.kind {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Health_BloodPressure: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".BloodPressure"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}systolic_mmhg\0\u{3}diastolic_mmhg\0\u{3}systolic_uuid\0\u{3}diastolic_uuid\0")
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularDoubleField(value: &self.systolicMmhg) }()
+      case 2: try { try decoder.decodeSingularDoubleField(value: &self.diastolicMmhg) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.systolicUuid) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.diastolicUuid) }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.systolicMmhg.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.systolicMmhg, fieldNumber: 1)
+    }
+    if self.diastolicMmhg.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.diastolicMmhg, fieldNumber: 2)
+    }
+    if !self.systolicUuid.isEmpty {
+      try visitor.visitSingularStringField(value: self.systolicUuid, fieldNumber: 3)
+    }
+    if !self.diastolicUuid.isEmpty {
+      try visitor.visitSingularStringField(value: self.diastolicUuid, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Health_BloodPressure, rhs: Health_BloodPressure) -> Bool {
+    if lhs.systolicMmhg != rhs.systolicMmhg {return false}
+    if lhs.diastolicMmhg != rhs.diastolicMmhg {return false}
+    if lhs.systolicUuid != rhs.systolicUuid {return false}
+    if lhs.diastolicUuid != rhs.diastolicUuid {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Health_Electrocardiogram: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".Electrocardiogram"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}classification\0\u{3}symptoms_status\0\u{3}average_heart_rate_bpm\0\u{3}sampling_frequency_hz\0\u{3}number_of_voltage_measurements\0\u{3}voltages_microvolts\0")
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.classification) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.symptomsStatus) }()
+      case 3: try { try decoder.decodeSingularDoubleField(value: &self.averageHeartRateBpm) }()
+      case 4: try { try decoder.decodeSingularDoubleField(value: &self.samplingFrequencyHz) }()
+      case 5: try { try decoder.decodeSingularInt32Field(value: &self.numberOfVoltageMeasurements) }()
+      case 6: try { try decoder.decodeRepeatedFloatField(value: &self.voltagesMicrovolts) }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.classification.isEmpty {
+      try visitor.visitSingularStringField(value: self.classification, fieldNumber: 1)
+    }
+    if !self.symptomsStatus.isEmpty {
+      try visitor.visitSingularStringField(value: self.symptomsStatus, fieldNumber: 2)
+    }
+    if self.averageHeartRateBpm.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.averageHeartRateBpm, fieldNumber: 3)
+    }
+    if self.samplingFrequencyHz.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.samplingFrequencyHz, fieldNumber: 4)
+    }
+    if self.numberOfVoltageMeasurements != 0 {
+      try visitor.visitSingularInt32Field(value: self.numberOfVoltageMeasurements, fieldNumber: 5)
+    }
+    if !self.voltagesMicrovolts.isEmpty {
+      try visitor.visitPackedFloatField(value: self.voltagesMicrovolts, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Health_Electrocardiogram, rhs: Health_Electrocardiogram) -> Bool {
+    if lhs.classification != rhs.classification {return false}
+    if lhs.symptomsStatus != rhs.symptomsStatus {return false}
+    if lhs.averageHeartRateBpm != rhs.averageHeartRateBpm {return false}
+    if lhs.samplingFrequencyHz != rhs.samplingFrequencyHz {return false}
+    if lhs.numberOfVoltageMeasurements != rhs.numberOfVoltageMeasurements {return false}
+    if lhs.voltagesMicrovolts != rhs.voltagesMicrovolts {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Health_Audiogram: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".Audiogram"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}points\0")
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.points) }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.points.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.points, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Health_Audiogram, rhs: Health_Audiogram) -> Bool {
+    if lhs.points != rhs.points {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Health_AudiogramPoint: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".AudiogramPoint"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}frequency_hz\0\u{1}tests\0")
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularDoubleField(value: &self.frequencyHz) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.tests) }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.frequencyHz.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.frequencyHz, fieldNumber: 1)
+    }
+    if !self.tests.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.tests, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Health_AudiogramPoint, rhs: Health_AudiogramPoint) -> Bool {
+    if lhs.frequencyHz != rhs.frequencyHz {return false}
+    if lhs.tests != rhs.tests {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Health_AudiogramTest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".AudiogramTest"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}side\0\u{1}conduction\0\u{3}sensitivity_dbhl\0\u{1}masked\0\u{3}clamp_lower_dbhl\0\u{3}clamp_upper_dbhl\0")
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.side) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.conduction) }()
+      case 3: try { try decoder.decodeSingularDoubleField(value: &self.sensitivityDbhl) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.masked) }()
+      case 5: try { try decoder.decodeSingularDoubleField(value: &self._clampLowerDbhl) }()
+      case 6: try { try decoder.decodeSingularDoubleField(value: &self._clampUpperDbhl) }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.side.isEmpty {
+      try visitor.visitSingularStringField(value: self.side, fieldNumber: 1)
+    }
+    if !self.conduction.isEmpty {
+      try visitor.visitSingularStringField(value: self.conduction, fieldNumber: 2)
+    }
+    if self.sensitivityDbhl.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.sensitivityDbhl, fieldNumber: 3)
+    }
+    if self.masked != false {
+      try visitor.visitSingularBoolField(value: self.masked, fieldNumber: 4)
+    }
+    try { if let v = self._clampLowerDbhl {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 5)
+    } }()
+    try { if let v = self._clampUpperDbhl {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 6)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Health_AudiogramTest, rhs: Health_AudiogramTest) -> Bool {
+    if lhs.side != rhs.side {return false}
+    if lhs.conduction != rhs.conduction {return false}
+    if lhs.sensitivityDbhl != rhs.sensitivityDbhl {return false}
+    if lhs.masked != rhs.masked {return false}
+    if lhs._clampLowerDbhl != rhs._clampLowerDbhl {return false}
+    if lhs._clampUpperDbhl != rhs._clampUpperDbhl {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Health_StateOfMind: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".StateOfMind"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}valence\0\u{3}valence_classification\0\u{1}labels\0\u{1}associations\0")
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.kind) }()
+      case 2: try { try decoder.decodeSingularDoubleField(value: &self.valence) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.valenceClassification) }()
+      case 4: try { try decoder.decodeRepeatedStringField(value: &self.labels) }()
+      case 5: try { try decoder.decodeRepeatedStringField(value: &self.associations) }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.kind.isEmpty {
+      try visitor.visitSingularStringField(value: self.kind, fieldNumber: 1)
+    }
+    if self.valence.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.valence, fieldNumber: 2)
+    }
+    if !self.valenceClassification.isEmpty {
+      try visitor.visitSingularStringField(value: self.valenceClassification, fieldNumber: 3)
+    }
+    if !self.labels.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.labels, fieldNumber: 4)
+    }
+    if !self.associations.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.associations, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Health_StateOfMind, rhs: Health_StateOfMind) -> Bool {
+    if lhs.kind != rhs.kind {return false}
+    if lhs.valence != rhs.valence {return false}
+    if lhs.valenceClassification != rhs.valenceClassification {return false}
+    if lhs.labels != rhs.labels {return false}
+    if lhs.associations != rhs.associations {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Health_Profile: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".Profile"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}birth_date\0\u{3}biological_sex\0\u{3}blood_type\0\u{3}fitzpatrick_skin_type\0\u{3}wheelchair_use\0\u{3}activity_move_mode\0")
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.birthDate) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.biologicalSex) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.bloodType) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.fitzpatrickSkinType) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.wheelchairUse) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.activityMoveMode) }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.birthDate.isEmpty {
+      try visitor.visitSingularStringField(value: self.birthDate, fieldNumber: 1)
+    }
+    if !self.biologicalSex.isEmpty {
+      try visitor.visitSingularStringField(value: self.biologicalSex, fieldNumber: 2)
+    }
+    if !self.bloodType.isEmpty {
+      try visitor.visitSingularStringField(value: self.bloodType, fieldNumber: 3)
+    }
+    if !self.fitzpatrickSkinType.isEmpty {
+      try visitor.visitSingularStringField(value: self.fitzpatrickSkinType, fieldNumber: 4)
+    }
+    if !self.wheelchairUse.isEmpty {
+      try visitor.visitSingularStringField(value: self.wheelchairUse, fieldNumber: 5)
+    }
+    if !self.activityMoveMode.isEmpty {
+      try visitor.visitSingularStringField(value: self.activityMoveMode, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Health_Profile, rhs: Health_Profile) -> Bool {
+    if lhs.birthDate != rhs.birthDate {return false}
+    if lhs.biologicalSex != rhs.biologicalSex {return false}
+    if lhs.bloodType != rhs.bloodType {return false}
+    if lhs.fitzpatrickSkinType != rhs.fitzpatrickSkinType {return false}
+    if lhs.wheelchairUse != rhs.wheelchairUse {return false}
+    if lhs.activityMoveMode != rhs.activityMoveMode {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
