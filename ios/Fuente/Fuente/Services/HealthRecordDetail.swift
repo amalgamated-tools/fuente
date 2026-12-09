@@ -161,6 +161,25 @@ nonisolated enum HealthRecordDetail {
         )
     }
 
+    // Pairs each dose with its medication. A dose whose medication isn't
+    // in the shared list, for example one unshared between the two
+    // queries, throws instead of exporting a dose with no name: the type
+    // then retries next sync without saving its anchor.
+    static func matchMedications<ID: Hashable>(
+        doses: [(uuid: UUID, medication: ID)],
+        medications: [(id: ID, info: MedicationInfo)]
+    ) throws -> [UUID: MedicationInfo] {
+        let byID = Dictionary(medications.map { ($0.id, $0.info) }, uniquingKeysWith: { first, _ in first })
+        var matched: [UUID: MedicationInfo] = [:]
+        for dose in doses {
+            guard let info = byID[dose.medication] else {
+                throw MedicationMatchError.medicationNotShared
+            }
+            matched[dose.uuid] = info
+        }
+        return matched
+    }
+
     static func medicationDose(from event: HKMedicationDoseEvent, medication: MedicationInfo?) -> Health_MedicationDose {
         medicationDose(
             logStatus: event.logStatus.rawValue,
@@ -279,4 +298,12 @@ nonisolated enum HealthRecordDetail {
     static let audiogramSides: [Int: String] = [0: "left", 1: "right"]
     // HKAudiogramConductionType
     static let conductionTypes: [Int: String] = [0: "air"]
+}
+
+enum MedicationMatchError: LocalizedError, Equatable {
+    case medicationNotShared
+
+    var errorDescription: String? {
+        "A medication dose's medication isn't shared with Fuente. Share it in Health → profile → Apps → Fuente, then sync again."
+    }
 }

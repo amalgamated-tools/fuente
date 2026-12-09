@@ -220,3 +220,24 @@ struct HealthRecordDetailTests {
         #expect(HealthRecordDetail.doseScheduleTypes[HKMedicationDoseEvent.ScheduleType.schedule.rawValue] == "schedule")
     }
 }
+
+struct MedicationMatchTests {
+    let vitaminD = HealthRecordDetail.MedicationInfo(name: "Vitamin D", nickname: nil, form: "tablet")
+    let iron = HealthRecordDetail.MedicationInfo(name: "Iron", nickname: "morning", form: "capsule")
+
+    @Test func pairsEachDoseWithItsMedication() throws {
+        let a = UUID(), b = UUID(), c = UUID()
+        let matched = try HealthRecordDetail.matchMedications(
+            doses: [(a, "d"), (b, "i"), (c, "d")],
+            medications: [("d", vitaminD), ("i", iron)]
+        )
+        #expect(matched == [a: vitaminD, b: iron, c: vitaminD])
+    }
+
+    // Exporting it would leave a dose with no name that is never resent.
+    @Test func doseWithoutASharedMedicationThrows() {
+        #expect(throws: MedicationMatchError.medicationNotShared) {
+            try HealthRecordDetail.matchMedications(doses: [(UUID(), "gone")], medications: [("d", vitaminD)])
+        }
+    }
+}

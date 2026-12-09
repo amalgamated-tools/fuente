@@ -10,6 +10,7 @@
 import CoreLocation
 import Foundation
 import HealthKit
+import OSLog
 
 // Samples added and deleted after an anchor, plus the anchor to resume from.
 struct SampleChanges {
@@ -58,6 +59,7 @@ enum HealthKitServiceError: LocalizedError {
 }
 
 final class HealthKitService: HealthKitServiceProtocol {
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.fuente", category: "HealthKit")
     let healthStore = HKHealthStore()
 
     // Every current HealthKit quantity type available on the deployment
@@ -217,9 +219,15 @@ final class HealthKitService: HealthKitServiceProtocol {
         // iOS shows the medication picker only the first time. After that
         // it returns at once, and the person shares each new medication
         // from the Health app, where it also offers to when one is added.
-        try await healthStore.requestPerObjectReadAuthorization(
-            for: HKObjectType.userAnnotatedMedicationType(), predicate: nil
-        )
+        // Medications are optional: dismissing the picker or a picker error
+        // mustn't stop the types already allowed in the Health sheet.
+        do {
+            try await healthStore.requestPerObjectReadAuthorization(
+                for: HKObjectType.userAnnotatedMedicationType(), predicate: nil
+            )
+        } catch {
+            Self.logger.notice("Medication sharing not granted: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     func fetchProfile() async throws -> Health_HealthRecord? {
@@ -281,12 +289,13 @@ final class HealthKitService: HealthKitServiceProtocol {
             let doses = result.addedSamples.compactMap { $0 as? HKMedicationDoseEvent }
             if !doses.isEmpty {
                 let medications = try await HKUserAnnotatedMedicationQueryDescriptor().result(for: healthStore)
+                let infos = try HealthRecordDetail.matchMedications(
+                    doses: doses.map { ($0.uuid, $0.medicationConceptIdentifier) },
+                    medications: medications.map { ($0.medication.identifier, HealthRecordDetail.medicationInfo(from: $0)) }
+                )
                 for dose in doses {
-                    let medication = medications.first { $0.medication.identifier == dose.medicationConceptIdentifier }
                     var detail = Health_RecordDetail()
-                    detail.medicationDose = HealthRecordDetail.medicationDose(
-                        from: dose, medication: medication.map(HealthRecordDetail.medicationInfo)
-                    )
+                    detail.medicationDose = HealthRecordDetail.medicationDose(from: dose, medication: infos[dose.uuid])
                     details[dose.uuid] = detail
                 }
             }

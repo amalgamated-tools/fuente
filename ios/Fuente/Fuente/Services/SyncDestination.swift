@@ -46,6 +46,9 @@ enum ServerDestinationError: LocalizedError, Equatable {
 struct ServerDestination: SyncDestination {
     let client: any ExportClientProtocol
     var userID: String = Bundle.main.bundleIdentifier ?? "unknown"
+    // Well under the server's 64 MiB body limit. One batch of long workout
+    // routes can pass it, at about 90 bytes for each GPS point.
+    var maxUploadBytes = 16 << 20
 
     func prepare() throws {
         try client.validateConfig()
@@ -56,7 +59,28 @@ struct ServerDestination: SyncDestination {
         payload.userID = userID
         payload.records = batch.records
         payload.deletedUuids = batch.deletedUUIDs
-        let reply = try await client.upload(try payload.serializedData())
+        let data = try payload.serializedData()
+
+        // Split an oversized batch in half until each part fits. The engine
+        // saves the anchor only after deliver returns, so a failed part
+        // means the whole batch is sent again; the server skips the parts
+        // it already stored. A single record over the limit is sent as is.
+        if data.count > maxUploadBytes, batch.records.count > 1 {
+            let half = batch.records.count / 2
+            try await deliver(SyncBatch(
+                typeIdentifier: batch.typeIdentifier,
+                records: Array(batch.records[..<half]),
+                deletedUUIDs: batch.deletedUUIDs
+            ))
+            try await deliver(SyncBatch(
+                typeIdentifier: batch.typeIdentifier,
+                records: Array(batch.records[half...]),
+                deletedUUIDs: []
+            ))
+            return
+        }
+
+        let reply = try await client.upload(data)
 
         // Servers from before deleted_uuids existed reply 200 and silently
         // ignore deletions. Accepting that would advance the anchor past

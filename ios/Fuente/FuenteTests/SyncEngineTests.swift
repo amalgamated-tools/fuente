@@ -510,6 +510,36 @@ struct ServerDestinationTests {
         }
     }
 
+    // A batch of long routes can pass the server's body limit, which would
+    // fail with 413 on every sync. It goes up in parts that each fit.
+    @Test func splitsAnOversizedBatchIntoUploadsThatFit() async throws {
+        let client = CapturingClient()
+        var destination = ServerDestination(client: client, userID: "tester")
+        destination.maxUploadBytes = 3_000
+        let records = (0..<10).map { i -> Health_HealthRecord in
+            var record = Health_HealthRecord()
+            record.uuid = "route-\(i)"
+            record.detail.workoutRoute.points = (0..<20).map { _ in
+                var point = Health_RoutePoint()
+                point.latitude = 51.5
+                point.longitude = -0.12
+                point.altitudeM = 12
+                return point
+            }
+            return record
+        }
+        client.reply = #"{"inserted":1,"skipped":0,"deleted":0,"detail_version":2}"#
+
+        try await destination.deliver(SyncBatch(typeIdentifier: "t", records: records, deletedUUIDs: ["gone-1"]))
+
+        let payloads = try client.payloads.map { try Health_HealthExportPayload(serializedBytes: $0) }
+        #expect(payloads.count > 1)
+        #expect(client.payloads.allSatisfy { $0.count <= 3_000 })
+        #expect(payloads.flatMap(\.records).map(\.uuid) == records.map(\.uuid))
+        // Deletions go up once.
+        #expect(payloads.flatMap(\.deletedUuids) == ["gone-1"])
+    }
+
     @Test func deliversRecordsAndDeletionsAsOnePayload() async throws {
         let client = CapturingClient()
         let destination = ServerDestination(client: client, userID: "tester")
