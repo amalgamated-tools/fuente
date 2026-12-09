@@ -11,6 +11,7 @@ import Combine
 import Foundation
 import HealthKit
 import OSLog
+import UIKit
 
 @MainActor
 final class ExportViewModel: ObservableObject {
@@ -46,7 +47,8 @@ final class ExportViewModel: ObservableObject {
                 folder: FolderDestination(folder: { try destinationSettings.resolveFolder() })
             ),
             settings: settings,
-            destinationSettings: destinationSettings
+            destinationSettings: destinationSettings,
+            isDeviceLocked: { !UIApplication.shared.isProtectedDataAvailable }
         )
     }
 
@@ -56,7 +58,8 @@ final class ExportViewModel: ObservableObject {
         destination: any SyncDestination,
         settings: ServerSettings? = nil,
         destinationSettings: DestinationSettings? = nil,
-        batchSize: Int = SyncEngine.defaultBatchSize
+        batchSize: Int = SyncEngine.defaultBatchSize,
+        isDeviceLocked: @escaping () -> Bool = { false }
     ) {
         self.healthKit = healthKit
         self.anchors = anchors
@@ -66,7 +69,8 @@ final class ExportViewModel: ObservableObject {
             healthKit: healthKit,
             anchors: anchors,
             destination: destination,
-            batchSize: batchSize
+            batchSize: batchSize,
+            isDeviceLocked: isDeviceLocked
         )
     }
 
@@ -270,12 +274,17 @@ final class ExportViewModel: ObservableObject {
             }
         }
 
+        if summary.pausedForLock {
+            return "⏸️ Sync paused because your iPhone locked. Synced \(counts) so far. "
+                + "Tap Sync to continue where it left off."
+        }
+
         if summary.failedTypes.isEmpty {
             return summary.recordsSent == 0 && summary.deletionsSent == 0
                 ? "✅ Up to date — \(counts)."
                 : "✅ Synced \(counts)."
         }
-        let failed = summary.failedTypes.map(friendlyName).joined(separator: ", ")
+        let failed = failedList(summary.failedTypes)
         let reasons = summary.failureReasons.isEmpty
             ? ""
             : " " + summary.failureReasons.joined(separator: " ")
@@ -283,6 +292,16 @@ final class ExportViewModel: ObservableObject {
             return "❌ Nothing synced. Failed: \(failed).\(reasons) They'll retry next sync."
         }
         return "⚠️ Synced \(counts). Failed: \(failed).\(reasons) They'll retry next sync."
+    }
+
+    // Names the first few failed types and counts the rest, so the reasons
+    // after the list still fit on screen when many types fail.
+    static let maxListedFailures = 5
+
+    static func failedList(_ identifiers: [String]) -> String {
+        let names = identifiers.prefix(maxListedFailures).map(friendlyName)
+        let rest = identifiers.count - names.count
+        return names.joined(separator: ", ") + (rest > 0 ? " and \(rest) more" : "")
     }
 
     static func friendlyName(_ identifier: String) -> String {
