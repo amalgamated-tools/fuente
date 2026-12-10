@@ -7,6 +7,8 @@ It's free, and it doesn't send your data anywhere you didn't choose. You can sen
 - **A folder**, for example in iCloud Drive. You get plain JSON files you can open with any tool. No server needed.
 - **Your own Fuente server**: a small Go server you run yourself, which stores everything in SQLite or PostgreSQL.
 
+Fuente collects nothing about you. See the [privacy policy](PRIVACY.md).
+
 ## Quick start: export to a folder
 
 1. Install the app (see [Getting the app](#getting-the-app)).
