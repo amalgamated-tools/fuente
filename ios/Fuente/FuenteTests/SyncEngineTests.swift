@@ -713,6 +713,7 @@ struct SyncEngineProfileTests {
         #expect(try HealthKitService.characteristic { () -> Int in throw hkError(.errorAuthorizationDenied) } == nil)
         #expect(try HealthKitService.characteristic { () -> Int in throw hkError(.errorAuthorizationNotDetermined) } == nil)
         #expect(try HealthKitService.characteristic { () -> Int in throw hkError(.errorNoData) } == nil)
+        #expect(try HealthKitService.characteristic { () -> Int in throw NSError(domain: "Foundation._GenericObjCError", code: 0) } == nil)
         #expect(try HealthKitService.characteristic { 7 } == 7)
         #expect(throws: NSError.self) {
             try HealthKitService.characteristic { () -> Int in throw hkError(.errorDatabaseInaccessible) }
