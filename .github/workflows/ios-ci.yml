@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build-test:
     name: Build & Test
-    # The app targets iOS 26.5, so it needs a runner image with an Xcode 26
+    # The app targets iOS 26, so it needs a runner image with an Xcode 26
     # toolchain and matching iOS simulator runtime.
     runs-on: macos-26
     # Prevent runaway billing from hung jobs (default GitHub timeout is 6h).

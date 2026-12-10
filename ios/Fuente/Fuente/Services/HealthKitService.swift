@@ -127,7 +127,7 @@ final class HealthKitService: HealthKitServiceProtocol {
 
         // Heart, hearing & health alerts
         .highHeartRateEvent, .lowHeartRateEvent, .irregularHeartRhythmEvent,
-        .lowCardioFitnessEvent, .hypertensionEvent, .sleepApneaEvent,
+        .lowCardioFitnessEvent, .sleepApneaEvent,
         .appleWalkingSteadinessEvent,
         .environmentalAudioExposureEvent, .headphoneAudioExposureEvent,
 
@@ -162,6 +162,9 @@ final class HealthKitService: HealthKitServiceProtocol {
 
     var newerCategoryTypes: [HKCategoryTypeIdentifier] {
         var ids: [HKCategoryTypeIdentifier] = []
+        if #available(iOS 26.2, *) {
+            ids.append(HKCategoryTypeIdentifier(rawValue: "HKCategoryTypeIdentifierHypertensionEvent"))
+        }
         if #available(iOS 27.0, *) {
             ids += [
                 HKCategoryTypeIdentifier(rawValue: "HKCategoryTypeIdentifierMenopausalState"),
