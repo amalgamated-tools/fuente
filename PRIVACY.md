@@ -28,7 +28,7 @@ To pick up where the last export stopped, Fuente keeps the following on your iPh
 - your export settings: the chosen folder or the server address
 - your server's access token, in the iPhone's Keychain
 - a record of how far each type of health data has been exported
-- a copy of the last profile it exported (date of birth, biological sex, blood type, skin type and wheelchair use, for whichever you've shared), so it can tell when your profile changes and export it again
+- a copy of the last profile it exported (date of birth, biological sex, blood type, skin type, wheelchair use and activity move mode, for whichever you've shared), so it can tell when your profile changes and export it again
 
 Fuente's diagnostic messages stay in your iPhone's system log and aren't sent to anyone. Deleting Fuente removes its settings, export progress and profile copy. iOS may keep the access token in the Keychain after the app is deleted; to remove it, tap Remove Saved Token in Fuente's Settings, then Save, before deleting the app. Data already exported stays in your folder or on your server until you delete it there.
 
