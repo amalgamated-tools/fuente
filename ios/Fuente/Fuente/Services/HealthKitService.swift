@@ -258,6 +258,9 @@ final class HealthKitService: HealthKitServiceProtocol {
     }
 
     static func isMissingValue(_ error: NSError) -> Bool {
+        // When no date of birth is set, HealthKit returns nil without an
+        // error, which Swift reports as Foundation's generic nil error.
+        if error.domain == "Foundation._GenericObjCError" { return true }
         guard error.domain == HKErrorDomain else { return false }
         switch HKError.Code(rawValue: error.code) {
         case .errorAuthorizationDenied, .errorAuthorizationNotDetermined, .errorNoData:
