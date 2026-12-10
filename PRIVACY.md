@@ -2,11 +2,13 @@
 
 Effective December 9, 2026
 
-Fuente exports your Apple Health data to places you choose. It does not collect, sell or share your data, and its developers never see it.
+Fuente exports your Apple Health data to places you choose. The Fuente iPhone app does not collect, sell or share your data, and its developers never see it.
 
 ## What Fuente collects
 
-Nothing. Fuente has no accounts, no analytics, no advertising, no crash reporting and no tracking. It contains no third-party SDKs that collect data.
+The iPhone app collects nothing. It has no accounts, no analytics, no advertising, no crash reporting and no tracking. It contains no third-party SDKs that collect data.
+
+The optional self-hosted server has one opt-in usage report, which is off by default. If whoever runs the server sets `TELEMETRY_ENABLED=true`, the server sends a single report when it first starts, to https://telemetry-worker.amalgamated-tools.workers.dev unless `TELEMETRY_ENDPOINT` points elsewhere. The report contains a random installation ID, the server's version, operating system and processor type, and the time. It contains no health data and nothing about you.
 
 ## Your health data
 
@@ -26,12 +28,13 @@ To pick up where the last export stopped, Fuente keeps the following on your iPh
 - your export settings: the chosen folder or the server address
 - your server's access token, in the iPhone's Keychain
 - a record of how far each type of health data has been exported
+- a copy of the last profile it exported (date of birth, biological sex, blood type, skin type and wheelchair use, for whichever you've shared), so it can tell when your profile changes and export it again
 
-Fuente's diagnostic messages stay in your iPhone's system log and aren't sent to anyone. Deleting Fuente removes its settings and export progress. iOS may keep the access token in the Keychain after the app is deleted; to remove it, tap Remove Saved Token in Fuente's Settings, then Save, before deleting the app. Data already exported stays in your folder or on your server until you delete it there.
+Fuente's diagnostic messages stay in your iPhone's system log and aren't sent to anyone. Deleting Fuente removes its settings, export progress and profile copy. iOS may keep the access token in the Keychain after the app is deleted; to remove it, tap Remove Saved Token in Fuente's Settings, then Save, before deleting the app. Data already exported stays in your folder or on your server until you delete it there.
 
 ## Children
 
-Fuente isn't directed at children and collects no data from anyone.
+Fuente isn't directed at children, and the iPhone app collects no data from anyone.
 
 ## Changes
 
