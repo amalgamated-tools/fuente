@@ -7,9 +7,9 @@ require (
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/justinas/alice v1.2.0
 	github.com/mdp/qrterminal/v3 v3.2.1
-	github.com/uptrace/bun v1.2.18
+	github.com/uptrace/bun v1.3.0
 	github.com/uptrace/bun/dialect/pgdialect v1.2.18
-	github.com/uptrace/bun/dialect/sqlitedialect v1.2.18
+	github.com/uptrace/bun/dialect/sqlitedialect v1.3.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
 	google.golang.org/protobuf v1.36.12
