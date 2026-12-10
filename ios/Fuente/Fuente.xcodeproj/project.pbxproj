@@ -463,6 +463,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Fuente/Info.plist;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Fuente reads your health data to export it to a folder you choose or to your own Fuente server. Your data never goes anywhere else.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Fuente doesn't add or change anything in Apple Health. It only reads your health data to export it.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
