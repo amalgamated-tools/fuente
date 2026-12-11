@@ -55,10 +55,16 @@ struct ContentView: View {
                                 .tint(Brand.cyan)
                                 .frame(width: 250)
                             
-                            Text(viewModel.statusMessage)
-                                .font(Brand.medium(12, relativeTo: .caption))
-                                .foregroundColor(.secondary)
-                                .multilineTextAlignment(.center)
+                            // Always leave room for three lines, so the bar and
+                            // Cancel don't move when a retry notice appears.
+                            // Longer text still grows rather than being cut off.
+                            ZStack(alignment: .top) {
+                                Text("\n\n").hidden()
+                                Text(viewModel.statusMessage)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .font(Brand.medium(12, relativeTo: .caption))
+                            .foregroundColor(.secondary)
                         }
                         
                         Button(action: {
