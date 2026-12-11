@@ -21,6 +21,8 @@ struct SyncProgress: Equatable {
     var currentType: String
     var recordsSent: Int
     var deletionsSent: Int
+    // Set while a batch waits to be resent; cleared once it's delivered.
+    var retry: RetryNotice? = nil
 }
 
 struct SyncSummary: Equatable {
@@ -37,6 +39,9 @@ struct SyncSummary: Equatable {
     // instead of failing every remaining type. The reason is in
     // failureReasons.
     var pausedForUnavailable = false
+    // Batches that failed with a transient error and then went through on
+    // a resend. Each is one time the server dropped out and came back.
+    var recoveredOutages = 0
 }
 
 final class SyncEngine {
@@ -87,7 +92,9 @@ final class SyncEngine {
     // at the next batch boundary; work already delivered stays saved.
     func sync(
         types: [HKSampleType],
-        onProgress: (SyncProgress) -> Void = { _ in }
+        // Escaping because retries are reported from inside the delivery
+        // task. Called on the engine's actor.
+        onProgress: @escaping (SyncProgress) -> Void = { _ in }
     ) async -> SyncSummary {
         var summary = SyncSummary()
         var progress = SyncProgress(
@@ -103,12 +110,17 @@ final class SyncEngine {
             onProgress(progress)
 
             do {
-                try await syncType(type, summary: &summary) { records, deletions in
+                try await syncType(type, summary: &summary, onRetry: { notice in
+                    progress.retry = notice
+                    onProgress(progress)
+                }) { records, deletions in
+                    progress.retry = nil
                     progress.recordsSent += records
                     progress.deletionsSent += deletions
                     onProgress(progress)
                 }
             } catch {
+                progress.retry = nil
                 if error is CancellationError || Task.isCancelled {
                     summary.cancelled = true
                     return summary
@@ -139,8 +151,21 @@ final class SyncEngine {
         }
 
         do {
-            try await syncProfile(summary: &summary)
+            try await syncProfile(summary: &summary) { notice in
+                progress.currentType = HealthRecordDetail.profileType
+                progress.retry = notice
+                onProgress(progress)
+            }
+            // Clear a retry the profile upload recovered from.
+            if progress.retry != nil {
+                progress.retry = nil
+                onProgress(progress)
+            }
         } catch {
+            if progress.retry != nil {
+                progress.retry = nil
+                onProgress(progress)
+            }
             if error is CancellationError || Task.isCancelled {
                 summary.cancelled = true
             } else if Self.isLockError(error) || isDeviceLocked() {
@@ -168,7 +193,10 @@ final class SyncEngine {
     // nothing is saved), a deletion is sent so no stale profile remains.
     // Deleting a missing profile is harmless. An empty snapshot is saved
     // afterwards, so the deletion is sent once.
-    private func syncProfile(summary: inout SyncSummary) async throws {
+    private func syncProfile(
+        summary: inout SyncSummary,
+        onRetry: @escaping (RetryNotice) -> Void
+    ) async throws {
         try Task.checkCancellation()
         let record = try await healthKit.fetchProfile()
         let key = HealthRecordDetail.profileType
@@ -185,8 +213,7 @@ final class SyncEngine {
         guard previous != snapshot else { return }
 
         try Task.checkCancellation()
-        let destination = self.destination
-        try await Task { try await destination.deliver(batch) }.value
+        try await deliver(batch, summary: &summary, onRetry: onRetry)
         try Task.checkCancellation()
         try anchors.saveSnapshot(snapshot, for: key)
         summary.recordsSent += batch.records.count
@@ -195,6 +222,25 @@ final class SyncEngine {
         if previous != nil {
             summary.deletionsSent += batch.deletedUUIDs.count
         }
+    }
+
+    // Delivers in an unstructured task (see syncType for why), and counts
+    // a batch that only went through after a resend as a recovered outage.
+    private func deliver(
+        _ batch: SyncBatch,
+        summary: inout SyncSummary,
+        onRetry: @escaping (RetryNotice) -> Void
+    ) async throws {
+        final class Flag { var isSet = false }
+        let retried = Flag()
+        let destination = self.destination
+        try await Task {
+            try await destination.deliver(batch) { notice in
+                retried.isSet = true
+                onRetry(notice)
+            }
+        }.value
+        if retried.isSet { summary.recoveredOutages += 1 }
     }
 
     // HealthKit's error for a query made while the device is locked.
@@ -220,6 +266,7 @@ final class SyncEngine {
     private func syncType(
         _ type: HKSampleType,
         summary: inout SyncSummary,
+        onRetry: @escaping (RetryNotice) -> Void,
         onBatchDelivered: (_ records: Int, _ deletions: Int) -> Void
     ) async throws {
         let identifier = type.identifier
@@ -260,8 +307,7 @@ final class SyncEngine {
                     records: records,
                     deletedUUIDs: deleted
                 )
-                let destination = self.destination
-                try await Task { try await destination.deliver(batch) }.value
+                try await deliver(batch, summary: &summary, onRetry: onRetry)
 
                 summary.recordsSent += records.count
                 summary.deletionsSent += deleted.count

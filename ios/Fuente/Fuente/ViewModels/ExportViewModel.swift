@@ -299,12 +299,13 @@ final class ExportViewModel: ObservableObject {
 
         let types = healthKit.typesToSync
         let summary = await engine.sync(types: types) { [weak self] progress in
-            guard let self, self.exportGeneration == generation else { return }
+            // A cancelled sync keeps retrying its in-flight upload; don't let
+            // that overwrite "Export cancelled."
+            guard let self, self.exportGeneration == generation, self.isExporting else { return }
             self.exportProgress = progress.totalTypes == 0
                 ? 1.0
                 : Double(progress.completedTypes) / Double(progress.totalTypes)
-            self.statusMessage = "Syncing \(Self.friendlyName(progress.currentType))… "
-                + "\(progress.recordsSent) sent"
+            self.statusMessage = Self.progressMessage(for: progress)
         }
 
         guard exportGeneration == generation else { return nil }
@@ -318,7 +319,27 @@ final class ExportViewModel: ObservableObject {
         return summary
     }
 
+    static func progressMessage(for progress: SyncProgress) -> String {
+        let syncing = "Syncing \(friendlyName(progress.currentType))… \(progress.recordsSent) sent"
+        guard let retry = progress.retry else { return syncing }
+        return syncing + ". Server not responding. Trying again in \(retry.delay.components.seconds) s "
+            + "(attempt \(retry.attempt) of \(retry.maxAttempts))…"
+    }
+
     static func message(for summary: SyncSummary) -> String {
+        let message = baseMessage(for: summary)
+        switch summary.recoveredOutages {
+        case 0:
+            return message
+        case 1:
+            return message + " The server dropped out once; Fuente retried and nothing was lost."
+        default:
+            return message + " The server dropped out \(summary.recoveredOutages) times; "
+                + "Fuente retried and nothing was lost."
+        }
+    }
+
+    private static func baseMessage(for summary: SyncSummary) -> String {
         var counts: String
         if summary.recordsSent == 0 && summary.deletionsSent == 0 {
             counts = "no new changes"

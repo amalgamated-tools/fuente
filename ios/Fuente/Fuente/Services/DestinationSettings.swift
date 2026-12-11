@@ -117,4 +117,8 @@ struct SelectedDestination: SyncDestination {
     func deliver(_ batch: SyncBatch) async throws {
         try await current.deliver(batch)
     }
+
+    func deliver(_ batch: SyncBatch, onRetry: @escaping (RetryNotice) -> Void) async throws {
+        try await current.deliver(batch, onRetry: onRetry)
+    }
 }

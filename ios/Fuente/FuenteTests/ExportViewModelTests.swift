@@ -201,6 +201,32 @@ struct ExportViewModelTests {
         #expect(viewModel.statusMessage == "✅ Synced 1 new.")
     }
 
+    // A cancelled sync's upload keeps retrying in the background; its
+    // retry notices must not replace "Export cancelled."
+    @Test func retryAfterCancelKeepsCancelledMessage() async throws {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        let destination = RecordingDestination()
+        destination.retriesBeforeAccept = [
+            heartRateType.identifier: [RetryNotice(attempt: 1, maxAttempts: 5, delay: .seconds(2))],
+        ]
+        let viewModel = ExportViewModel(
+            healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination, batchSize: 10
+        )
+        var messageDuringRetry: String?
+        destination.beforeRetry = { viewModel.cancelExport() }
+        destination.afterRetry = { messageDuringRetry = viewModel.statusMessage }
+
+        viewModel.startExport()
+        try await waitUntil { destination.batches.count == 1 }
+
+        // Checked while the retry is pending; the sync finishing would set
+        // "Export cancelled." again and hide an overwrite.
+        #expect(messageDuringRetry == "Export cancelled.")
+        #expect(viewModel.statusMessage == "Export cancelled.")
+        #expect(viewModel.isExporting == false)
+    }
+
     @Test func messageWhenEveryTypeFailedSaysNothingSynced() {
         let summary = SyncSummary(failedTypes: [HKQuantityTypeIdentifier.stepCount.rawValue])
 
@@ -226,6 +252,29 @@ struct ExportViewModelTests {
         #expect(ExportViewModel.message(for: summary)
             == "⏸️ Sync paused because the server isn't responding (Server rejected payload with status: 503). "
             + "Synced 12 new so far. Tap Sync to continue where it left off.")
+    }
+
+    @Test func progressMessageSaysWhenWaitingToRetry() {
+        var progress = SyncProgress(
+            completedTypes: 0, totalTypes: 2,
+            currentType: HKQuantityTypeIdentifier.stepCount.rawValue,
+            recordsSent: 4000, deletionsSent: 0
+        )
+        #expect(ExportViewModel.progressMessage(for: progress) == "Syncing StepCount… 4000 sent")
+
+        progress.retry = RetryNotice(attempt: 3, maxAttempts: 5, delay: .seconds(8))
+        #expect(ExportViewModel.progressMessage(for: progress)
+            == "Syncing StepCount… 4000 sent. Server not responding. Trying again in 8 s (attempt 3 of 5)…")
+    }
+
+    @Test func messageMentionsRecoveredOutages() {
+        var summary = SyncSummary(recordsSent: 12, recoveredOutages: 1)
+        #expect(ExportViewModel.message(for: summary)
+            == "✅ Synced 12 new. The server dropped out once; Fuente retried and nothing was lost.")
+
+        summary.recoveredOutages = 2
+        #expect(ExportViewModel.message(for: summary)
+            == "✅ Synced 12 new. The server dropped out 2 times; Fuente retried and nothing was lost.")
     }
 
     // With many failures, the list is cut short so the reasons stay visible.

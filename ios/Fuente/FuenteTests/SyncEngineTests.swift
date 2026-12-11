@@ -128,6 +128,21 @@ final class RecordingDestination: SyncDestination {
     // The error thrown for rejected types.
     var rejection: Error = URLError(.cannotConnectToHost)
 
+    // Retries announced for these types before the batch is accepted.
+    var retriesBeforeAccept: [String: [RetryNotice]] = [:]
+    // Run just before and just after each retry is announced.
+    var beforeRetry: () -> Void = {}
+    var afterRetry: () -> Void = {}
+
+    func deliver(_ batch: SyncBatch, onRetry: @escaping (RetryNotice) -> Void) async throws {
+        for notice in retriesBeforeAccept[batch.typeIdentifier] ?? [] {
+            beforeRetry()
+            onRetry(notice)
+            afterRetry()
+        }
+        try await deliver(batch)
+    }
+
     func deliver(_ batch: SyncBatch) async throws {
         if rejectingTypes.contains(batch.typeIdentifier) {
             throw rejection
@@ -334,6 +349,63 @@ struct SyncEngineTests {
 
         #expect(second == SyncSummary(recordsSent: 2))
         #expect(destination.allRecordUUIDs == [hr.uuid.uuidString, steps.uuid.uuidString])
+    }
+
+    // Progress shows the retry while it waits, and clears it once the batch
+    // goes through. Each batch that needed a resend counts as one outage.
+    @Test func retriesShowInProgressAndCountAsRecoveredOutages() async {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample()), .add(heartRateSample(70))], to: heartRateType)
+        hk.append([.add(stepSample())], to: stepCountType)
+        let destination = RecordingDestination()
+        let notice = RetryNotice(attempt: 1, maxAttempts: 5, delay: .seconds(2))
+        destination.retriesBeforeAccept = [
+            heartRateType.identifier: [notice, RetryNotice(attempt: 2, maxAttempts: 5, delay: .seconds(4))],
+            stepCountType.identifier: [notice],
+        ]
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination, batchSize: 1)
+        var updates: [SyncProgress] = []
+
+        let summary = await engine.sync(types: [heartRateType, stepCountType]) { updates.append($0) }
+
+        // Two heart rate batches and one step batch each needed a resend.
+        #expect(summary.recoveredOutages == 3)
+        #expect(summary.recordsSent == 3)
+        #expect(updates.contains { $0.retry == notice })
+        #expect(updates.last?.retry == nil)
+        // Each delivered batch clears the retry it waited on.
+        for (index, update) in updates.enumerated() where update.retry != nil {
+            #expect(updates[(index + 1)...].contains { $0.retry == nil })
+        }
+    }
+
+    // A profile retry names the profile and is cleared once it goes through.
+    @Test func profileRetryNamesProfileAndClearsAfterward() async {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        hk.profile = profileRecord(bloodType: 1)
+        let destination = RecordingDestination()
+        let notice = RetryNotice(attempt: 1, maxAttempts: 5, delay: .seconds(2))
+        destination.retriesBeforeAccept = [HealthRecordDetail.profileType: [notice]]
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination)
+        var updates: [SyncProgress] = []
+
+        let summary = await engine.sync(types: [heartRateType]) { updates.append($0) }
+
+        #expect(summary.recoveredOutages == 1)
+        let retrying = updates.first { $0.retry != nil }
+        #expect(retrying?.currentType == HealthRecordDetail.profileType)
+        #expect(updates.last?.retry == nil)
+    }
+
+    @Test func syncWithoutRetriesHasNoRecoveredOutages() async {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: RecordingDestination())
+
+        let summary = await engine.sync(types: [heartRateType])
+
+        #expect(summary.recoveredOutages == 0)
     }
 
     // The same cause across many types is reported once, without type names.
@@ -640,6 +712,19 @@ struct ServerDestinationTests {
 
         #expect(client.attempts == 3)
         #expect(sleeps.delays == [.seconds(1), .seconds(2)])
+    }
+
+    @Test func announcesEachRetryBeforeWaiting() async throws {
+        let client = FlakyClient(failures: 2, error: ExportClientError.serverRejected(statusCode: 503))
+        let sleeps = SleepRecorder()
+        var notices: [RetryNotice] = []
+
+        try await flakyDestination(client, sleeps: sleeps).deliver(oneRecordBatch) { notices.append($0) }
+
+        #expect(notices == [
+            RetryNotice(attempt: 1, maxAttempts: 3, delay: .seconds(1)),
+            RetryNotice(attempt: 2, maxAttempts: 3, delay: .seconds(2)),
+        ])
     }
 
     @Test func givesUpAfterRetriesAsUnavailable() async {

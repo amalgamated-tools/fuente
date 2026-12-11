@@ -17,15 +17,31 @@ struct SyncBatch: Sendable {
     let deletedUUIDs: [String]
 }
 
+// A delivery failed with a transient error and is about to be resent.
+struct RetryNotice: Equatable {
+    // 1 for the first resend.
+    let attempt: Int
+    let maxAttempts: Int
+    let delay: Duration
+}
+
 protocol SyncDestination {
     // Throws if the destination can't be used at all (e.g. it isn't
     // configured), before any HealthKit work starts.
     func prepare() throws
     func deliver(_ batch: SyncBatch) async throws
+    // Same as deliver(_:), and calls onRetry before each resend, so the UI
+    // can say why progress has stopped.
+    func deliver(_ batch: SyncBatch, onRetry: @escaping (RetryNotice) -> Void) async throws
 }
 
 extension SyncDestination {
     func prepare() throws {}
+
+    // Destinations that never retry ignore onRetry.
+    func deliver(_ batch: SyncBatch, onRetry: @escaping (RetryNotice) -> Void) async throws {
+        try await deliver(batch)
+    }
 }
 
 enum ServerDestinationError: LocalizedError, Equatable {
@@ -70,6 +86,10 @@ struct ServerDestination: SyncDestination {
     }
 
     func deliver(_ batch: SyncBatch) async throws {
+        try await deliver(batch, onRetry: { _ in })
+    }
+
+    func deliver(_ batch: SyncBatch, onRetry: @escaping (RetryNotice) -> Void) async throws {
         var payload = Health_HealthExportPayload()
         payload.userID = userID
         payload.records = batch.records
@@ -89,16 +109,16 @@ struct ServerDestination: SyncDestination {
                 typeIdentifier: batch.typeIdentifier,
                 records: Array(batch.records[..<half]),
                 deletedUUIDs: []
-            ))
+            ), onRetry: onRetry)
             try await deliver(SyncBatch(
                 typeIdentifier: batch.typeIdentifier,
                 records: Array(batch.records[half...]),
                 deletedUUIDs: batch.deletedUUIDs
-            ))
+            ), onRetry: onRetry)
             return
         }
 
-        let reply = try await uploadWithRetries(data)
+        let reply = try await uploadWithRetries(data, onRetry: onRetry)
 
         // Servers from before deleted_uuids existed reply 200 and silently
         // ignore deletions. Accepting that would advance the anchor past
@@ -119,7 +139,7 @@ struct ServerDestination: SyncDestination {
 
     // Resends the same payload after a transient failure. Once the retries
     // run out, throws DestinationUnavailableError so the sync stops.
-    private func uploadWithRetries(_ data: Data) async throws -> String {
+    private func uploadWithRetries(_ data: Data, onRetry: (RetryNotice) -> Void) async throws -> String {
         var attempt = 0
         while true {
             do {
@@ -129,6 +149,7 @@ struct ServerDestination: SyncDestination {
                 guard attempt < retryDelays.count else {
                     throw DestinationUnavailableError(underlying: error)
                 }
+                onRetry(RetryNotice(attempt: attempt + 1, maxAttempts: retryDelays.count, delay: retryDelays[attempt]))
                 try await sleep(retryDelays[attempt])
                 attempt += 1
             }
