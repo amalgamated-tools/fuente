@@ -264,17 +264,17 @@ struct ExportViewModelTests {
 
         progress.retry = RetryNotice(attempt: 3, maxAttempts: 5, delay: .seconds(8))
         #expect(ExportViewModel.progressMessage(for: progress)
-            == "Syncing StepCount… 4000 sent. Server not responding. Trying again in 8 s (attempt 3 of 5)…")
+            == "Syncing StepCount… 4000 sent\nServer not responding. Trying again in 8 s (attempt 3 of 5)…")
     }
 
     @Test func messageMentionsRecoveredOutages() {
         var summary = SyncSummary(recordsSent: 12, recoveredOutages: 1)
         #expect(ExportViewModel.message(for: summary)
-            == "✅ Synced 12 new. The server dropped out once; Fuente retried and nothing was lost.")
+            == "✅ Synced 12 new.\nThe server dropped out once; Fuente retried and nothing was lost.")
 
         summary.recoveredOutages = 2
         #expect(ExportViewModel.message(for: summary)
-            == "✅ Synced 12 new. The server dropped out 2 times; Fuente retried and nothing was lost.")
+            == "✅ Synced 12 new.\nThe server dropped out 2 times; Fuente retried and nothing was lost.")
     }
 
     // With many failures, the list is cut short so the reasons stay visible.

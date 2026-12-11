@@ -28,11 +28,13 @@ struct ContentView: View {
             }
             .padding(.top, 20)
             
+            // While syncing, the status shows under the progress bar instead.
             Text(viewModel.statusMessage)
                 .font(Brand.medium(15, relativeTo: .subheadline))
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
+                .opacity(viewModel.isExporting ? 0 : 1)
             
             Spacer()
             
@@ -56,6 +58,7 @@ struct ContentView: View {
                             Text(viewModel.statusMessage)
                                 .font(Brand.medium(12, relativeTo: .caption))
                                 .foregroundColor(.secondary)
+                                .multilineTextAlignment(.center)
                         }
                         
                         Button(action: {

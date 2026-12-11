@@ -322,7 +322,7 @@ final class ExportViewModel: ObservableObject {
     static func progressMessage(for progress: SyncProgress) -> String {
         let syncing = "Syncing \(friendlyName(progress.currentType))… \(progress.recordsSent) sent"
         guard let retry = progress.retry else { return syncing }
-        return syncing + ". Server not responding. Trying again in \(retry.delay.components.seconds) s "
+        return syncing + "\nServer not responding. Trying again in \(retry.delay.components.seconds) s "
             + "(attempt \(retry.attempt) of \(retry.maxAttempts))…"
     }
 
@@ -332,9 +332,9 @@ final class ExportViewModel: ObservableObject {
         case 0:
             return message
         case 1:
-            return message + " The server dropped out once; Fuente retried and nothing was lost."
+            return message + "\nThe server dropped out once; Fuente retried and nothing was lost."
         default:
-            return message + " The server dropped out \(summary.recoveredOutages) times; "
+            return message + "\nThe server dropped out \(summary.recoveredOutages) times; "
                 + "Fuente retried and nothing was lost."
         }
     }
