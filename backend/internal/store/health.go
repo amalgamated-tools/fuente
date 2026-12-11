@@ -96,6 +96,11 @@ type InsertResult struct {
 // DELETE ... WHERE uuid IN (...) statement.
 const deleteChunkSize = 500
 
+// recordChunkSize bounds the rows in one multi-row INSERT into
+// health_records. At 13 columns a row, 500 rows stay well under the bind
+// parameter limits of SQLite (32,766) and PostgreSQL (65,535).
+const recordChunkSize = 500
+
 type HealthStore struct {
 	bunDB *bun.DB
 }
@@ -120,6 +125,19 @@ func (s *HealthStore) ApplyChanges(ctx context.Context, records []*pb.HealthReco
 	result := &InsertResult{}
 
 	err := s.bunDB.RunInTx(ctx, &sql.TxOptions{}, func(ctx context.Context, tx bun.Tx) error {
+		refs := newRefCache()
+		chunk := make([]*pb.HealthRecord, 0, min(len(records), recordChunkSize))
+		inChunk := make(map[string]struct{}, cap(chunk))
+		flush := func() error {
+			if len(chunk) == 0 {
+				return nil
+			}
+			err := s.insertChunk(ctx, tx, chunk, refs, result)
+			chunk = chunk[:0]
+			clear(inChunk)
+			return err
+		}
+
 		for _, rec := range records {
 			uuid := rec.GetUuid()
 			if uuid == "" {
@@ -128,9 +146,19 @@ func (s *HealthStore) ApplyChanges(ctx context.Context, records []*pb.HealthReco
 				continue
 			}
 
-			if err := s.insertRecord(ctx, tx, rec, result); err != nil {
-				return fmt.Errorf("record %s: %w", uuid, err)
+			// PostgreSQL rejects an upsert that touches the same row twice in
+			// one statement, so a repeated uuid starts a new chunk. That also
+			// keeps the result the same as inserting records one at a time.
+			if _, dup := inChunk[uuid]; dup || len(chunk) == recordChunkSize {
+				if err := flush(); err != nil {
+					return err
+				}
 			}
+			chunk = append(chunk, rec)
+			inChunk[uuid] = struct{}{}
+		}
+		if err := flush(); err != nil {
+			return err
 		}
 
 		for start := 0; start < len(deletedUUIDs); start += deleteChunkSize {
@@ -202,65 +230,132 @@ func (s *HealthStore) deleteRecords(ctx context.Context, tx bun.Tx, uuids []stri
 	return int(n), nil
 }
 
-func (s *HealthStore) insertRecord(ctx context.Context, tx bun.Tx, rec *pb.HealthRecord, result *InsertResult) error {
-	sourceRevisionID, err := s.upsertSourceRevision(ctx, tx, rec.GetSourceRevision())
-	if err != nil {
-		return fmt.Errorf("upsert source revision: %w", err)
-	}
+// refCache remembers the ids of source revisions and devices already
+// upserted in this transaction. A batch usually has only a few distinct
+// sources and devices, so this saves two statements for nearly every record.
+type refCache struct {
+	sources map[sourceKey]*int64
+	devices map[deviceKey]*int64
+}
 
-	deviceID, err := s.upsertDevice(ctx, tx, rec.GetDevice())
-	if err != nil {
-		return fmt.Errorf("upsert device: %w", err)
-	}
+type sourceKey struct {
+	name, bundleIdentifier, version, osVersion string
+}
 
-	row := s.buildHealthRecord(rec, sourceRevisionID, deviceID, nil)
+type deviceKey struct {
+	name, manufacturer, model, hardwareVersion, firmwareVersion,
+	softwareVersion, localIdentifier, udiDeviceIdentifier string
+}
+
+func newRefCache() *refCache {
+	return &refCache{
+		sources: make(map[sourceKey]*int64),
+		devices: make(map[deviceKey]*int64),
+	}
+}
+
+func (s *HealthStore) sourceRevisionID(ctx context.Context, tx bun.Tx, refs *refCache, src *pb.SourceRevision) (*int64, error) {
+	if src == nil {
+		return nil, nil
+	}
+	key := sourceKey{src.GetName(), src.GetBundleIdentifier(), src.GetVersion(), src.GetOperatingSystemVersion()}
+	if id, ok := refs.sources[key]; ok {
+		return id, nil
+	}
+	id, err := s.upsertSourceRevision(ctx, tx, src)
+	if err != nil {
+		return nil, err
+	}
+	refs.sources[key] = id
+	return id, nil
+}
+
+func (s *HealthStore) deviceID(ctx context.Context, tx bun.Tx, refs *refCache, dev *pb.Device) (*int64, error) {
+	if dev == nil {
+		return nil, nil
+	}
+	key := deviceKey{
+		dev.GetName(), dev.GetManufacturer(), dev.GetModel(), dev.GetHardwareVersion(),
+		dev.GetFirmwareVersion(), dev.GetSoftwareVersion(), dev.GetLocalIdentifier(), dev.GetUdiDeviceIdentifier(),
+	}
+	if id, ok := refs.devices[key]; ok {
+		return id, nil
+	}
+	id, err := s.upsertDevice(ctx, tx, dev)
+	if err != nil {
+		return nil, err
+	}
+	refs.devices[key] = id
+	return id, nil
+}
+
+// insertChunk writes records with distinct uuids in one multi-row INSERT,
+// then adds workouts for the records that were written.
+func (s *HealthStore) insertChunk(ctx context.Context, tx bun.Tx, recs []*pb.HealthRecord, refs *refCache, result *InsertResult) error {
+	rows := make([]HealthRecord, 0, len(recs))
+	for _, rec := range recs {
+		sourceRevisionID, err := s.sourceRevisionID(ctx, tx, refs, rec.GetSourceRevision())
+		if err != nil {
+			return fmt.Errorf("record %s: upsert source revision: %w", rec.GetUuid(), err)
+		}
+		deviceID, err := s.deviceID(ctx, tx, refs, rec.GetDevice())
+		if err != nil {
+			return fmt.Errorf("record %s: upsert device: %w", rec.GetUuid(), err)
+		}
+		rows = append(rows, s.buildHealthRecord(rec, sourceRevisionID, deviceID, nil))
+	}
 
 	// Dedupe strictly on uuid; other constraint violations must still error
 	// and roll back rather than being silently skipped. A duplicate is
 	// updated in one atomic statement in two cases: the profile, a snapshot
 	// under a fixed uuid that each newer upload replaces; and a row stored
 	// without detail, by a server from before detail existed, so a replayed
-	// sample fills it in.
-	res, err := tx.NewInsert().
-		Model(&row).
+	// sample fills it in. RETURNING lists only the rows inserted or updated.
+	var written []string
+	_, err := tx.NewInsert().
+		Model(&rows).
 		On("CONFLICT (uuid) DO UPDATE").
 		Set("detail = EXCLUDED.detail").
 		Set("timestamp = EXCLUDED.timestamp").
 		Set("start_date = EXCLUDED.start_date").
 		Set("end_date = EXCLUDED.end_date").
 		Where("EXCLUDED.type = ? OR (?TableAlias.detail IS NULL AND EXCLUDED.detail IS NOT NULL)", ProfileType).
-		Exec(ctx)
+		Returning("uuid").
+		Exec(ctx, &written)
 	if err != nil {
-		return fmt.Errorf("insert health record: %w", err)
+		return fmt.Errorf("insert %d health records: %w", len(rows), err)
 	}
 
-	rows, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("check rows affected: %w", err)
-	}
-	if rows == 0 {
-		result.Skipped++
-		return nil
+	wrote := make(map[string]struct{}, len(written))
+	for _, uuid := range written {
+		wrote[uuid] = struct{}{}
 	}
 
-	if rec.GetWorkout() != nil {
-		workoutID, err := s.insertWorkout(ctx, tx, rec.GetWorkout())
-		if err != nil {
-			return fmt.Errorf("insert workout: %w", err)
+	for _, rec := range recs {
+		if _, ok := wrote[rec.GetUuid()]; !ok {
+			result.Skipped++
+			continue
 		}
-		if workoutID != nil {
-			_, err = tx.NewUpdate().
-				TableExpr("health_records").
-				Where("uuid = ?", rec.GetUuid()).
-				Set("workout_id = ?", *workoutID).
-				Exec(ctx)
+
+		if rec.GetWorkout() != nil {
+			workoutID, err := s.insertWorkout(ctx, tx, rec.GetWorkout())
 			if err != nil {
-				return fmt.Errorf("update workout FK: %w", err)
+				return fmt.Errorf("record %s: insert workout: %w", rec.GetUuid(), err)
+			}
+			if workoutID != nil {
+				_, err = tx.NewUpdate().
+					TableExpr("health_records").
+					Where("uuid = ?", rec.GetUuid()).
+					Set("workout_id = ?", *workoutID).
+					Exec(ctx)
+				if err != nil {
+					return fmt.Errorf("record %s: update workout FK: %w", rec.GetUuid(), err)
+				}
 			}
 		}
-	}
 
-	result.Inserted++
+		result.Inserted++
+	}
 	return nil
 }
 
