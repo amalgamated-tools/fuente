@@ -84,6 +84,23 @@ final class ExportViewModel: ObservableObject {
         } catch {
             self.statusMessage = "Authorization failed: \(error.localizedDescription)"
         }
+        // The picker is asked for only after the button has gone: on a
+        // fresh install iOS can drop it while the Health sheet is still
+        // closing, and waiting on it left the button stuck.
+        if isAuthorized {
+            // Gives the Health sheet time to finish closing first.
+            try? await Task.sleep(for: .seconds(1))
+            await healthKit.requestMedicationAuthorization()
+        }
+    }
+
+    // On launch, skips the permissions button when the Health sheet was
+    // already answered. Also offers the medication picker in case iOS
+    // dropped it the first time; it returns at once if already shown.
+    func restoreAuthorization() async {
+        guard !isAuthorized, await !healthKit.needsAuthorizationRequest() else { return }
+        isAuthorized = true
+        await healthKit.requestMedicationAuthorization()
     }
 
     #if DEBUG

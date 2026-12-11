@@ -30,7 +30,14 @@ protocol HealthKitServiceProtocol {
     // Types to sync, in order. Can include types that can't be requested
     // directly, such as the blood pressure correlation.
     var typesToSync: [HKSampleType] { get }
+    // Shows the Health permissions sheet.
     func requestAuthorization() async throws
+    // Shows the medication picker, which iOS shows only once. Optional:
+    // failures are logged, not thrown.
+    func requestMedicationAuthorization() async
+    // False once the Health sheet has been answered for every type, so a
+    // relaunch doesn't ask again.
+    func needsAuthorizationRequest() async -> Bool
     // Returns at most `limit` changes after `anchor` (nil = from the start).
     func fetchChanges(for sampleType: HKSampleType, anchor: HKQueryAnchor?, limit: Int) async throws -> SampleChanges
     // The current profile snapshot, or nil if nothing is set or shared.
@@ -42,6 +49,8 @@ protocol HealthKitServiceProtocol {
 extension HealthKitServiceProtocol {
     var typesToSync: [HKSampleType] { typesToRead.sorted { $0.identifier < $1.identifier } }
     func fetchProfile() async throws -> Health_HealthRecord? { nil }
+    func requestMedicationAuthorization() async {}
+    func needsAuthorizationRequest() async -> Bool { true }
 }
 
 enum HealthKitServiceError: LocalizedError {
@@ -218,12 +227,28 @@ final class HealthKitService: HealthKitServiceProtocol {
         guard HKHealthStore.isHealthDataAvailable() else {
             throw HealthKitServiceError.healthDataUnavailable
         }
-        try await healthStore.requestAuthorization(toShare: [], read: Set<HKObjectType>(typesToRead).union(characteristicTypes))
-        // iOS shows the medication picker only the first time. After that
-        // it returns at once, and the person shares each new medication
-        // from the Health app, where it also offers to when one is added.
-        // Medications are optional: dismissing the picker or a picker error
-        // mustn't stop the types already allowed in the Health sheet.
+        try await healthStore.requestAuthorization(toShare: [], read: readTypes)
+    }
+
+    private var readTypes: Set<HKObjectType> {
+        Set<HKObjectType>(typesToRead).union(characteristicTypes)
+    }
+
+    func needsAuthorizationRequest() async -> Bool {
+        guard HKHealthStore.isHealthDataAvailable() else { return true }
+        do {
+            return try await healthStore.statusForAuthorizationRequest(toShare: [], read: readTypes) != .unnecessary
+        } catch {
+            return true
+        }
+    }
+
+    // iOS shows the medication picker only the first time. After that it
+    // returns at once, and the person shares each new medication from the
+    // Health app, where it also offers to when one is added. Medications
+    // are optional: dismissing the picker or a picker error mustn't stop
+    // the types already allowed in the Health sheet.
+    func requestMedicationAuthorization() async {
         do {
             try await healthStore.requestPerObjectReadAuthorization(
                 for: HKObjectType.userAnnotatedMedicationType(), predicate: nil
