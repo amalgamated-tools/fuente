@@ -228,6 +228,29 @@ struct ExportViewModelTests {
             + "Synced 12 new so far. Tap Sync to continue where it left off.")
     }
 
+    @Test func progressMessageSaysWhenWaitingToRetry() {
+        var progress = SyncProgress(
+            completedTypes: 0, totalTypes: 2,
+            currentType: HKQuantityTypeIdentifier.stepCount.rawValue,
+            recordsSent: 4000, deletionsSent: 0
+        )
+        #expect(ExportViewModel.progressMessage(for: progress) == "Syncing StepCount… 4000 sent")
+
+        progress.retry = RetryNotice(attempt: 3, maxAttempts: 5, delay: .seconds(8))
+        #expect(ExportViewModel.progressMessage(for: progress)
+            == "Syncing StepCount… 4000 sent. Server not responding. Trying again in 8 s (attempt 3 of 5)…")
+    }
+
+    @Test func messageMentionsRecoveredOutages() {
+        var summary = SyncSummary(recordsSent: 12, recoveredOutages: 1)
+        #expect(ExportViewModel.message(for: summary)
+            == "✅ Synced 12 new. The server dropped out once; Fuente retried and nothing was lost.")
+
+        summary.recoveredOutages = 2
+        #expect(ExportViewModel.message(for: summary)
+            == "✅ Synced 12 new. The server dropped out 2 times; Fuente retried and nothing was lost.")
+    }
+
     // With many failures, the list is cut short so the reasons stay visible.
     @Test func messageListsFirstFailuresAndCountsTheRest() {
         let ids: [HKQuantityTypeIdentifier] = [

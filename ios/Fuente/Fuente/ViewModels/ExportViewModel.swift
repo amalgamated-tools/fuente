@@ -303,8 +303,7 @@ final class ExportViewModel: ObservableObject {
             self.exportProgress = progress.totalTypes == 0
                 ? 1.0
                 : Double(progress.completedTypes) / Double(progress.totalTypes)
-            self.statusMessage = "Syncing \(Self.friendlyName(progress.currentType))… "
-                + "\(progress.recordsSent) sent"
+            self.statusMessage = Self.progressMessage(for: progress)
         }
 
         guard exportGeneration == generation else { return nil }
@@ -318,7 +317,27 @@ final class ExportViewModel: ObservableObject {
         return summary
     }
 
+    static func progressMessage(for progress: SyncProgress) -> String {
+        let syncing = "Syncing \(friendlyName(progress.currentType))… \(progress.recordsSent) sent"
+        guard let retry = progress.retry else { return syncing }
+        return syncing + ". Server not responding. Trying again in \(retry.delay.components.seconds) s "
+            + "(attempt \(retry.attempt) of \(retry.maxAttempts))…"
+    }
+
     static func message(for summary: SyncSummary) -> String {
+        let message = baseMessage(for: summary)
+        switch summary.recoveredOutages {
+        case 0:
+            return message
+        case 1:
+            return message + " The server dropped out once; Fuente retried and nothing was lost."
+        default:
+            return message + " The server dropped out \(summary.recoveredOutages) times; "
+                + "Fuente retried and nothing was lost."
+        }
+    }
+
+    private static func baseMessage(for summary: SyncSummary) -> String {
         var counts: String
         if summary.recordsSent == 0 && summary.deletionsSent == 0 {
             counts = "no new changes"
