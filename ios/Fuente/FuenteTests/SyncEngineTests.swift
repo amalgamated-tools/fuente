@@ -42,7 +42,21 @@ final class ScriptedHealthKit: HealthKitServiceProtocol {
         log[type.identifier, default: []].append(contentsOf: changes)
     }
 
-    func requestAuthorization() async throws {}
+    var authorizationError: Error?
+    var needsRequest = true
+    private(set) var authorizationRequests = 0
+    private(set) var medicationRequests = 0
+
+    func requestAuthorization() async throws {
+        authorizationRequests += 1
+        if let authorizationError { throw authorizationError }
+    }
+
+    func requestMedicationAuthorization() async {
+        medicationRequests += 1
+    }
+
+    func needsAuthorizationRequest() async -> Bool { needsRequest }
 
     func fetchProfile() async throws -> Health_HealthRecord? {
         if let profileError { throw profileError }

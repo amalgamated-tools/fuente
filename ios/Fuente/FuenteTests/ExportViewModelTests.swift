@@ -32,6 +32,50 @@ struct ExportViewModelTests {
         #expect(viewModel.statusMessage == "Ready")
     }
 
+    @Test func grantingAccessAuthorizesThenAsksForMedications() async {
+        let hk = ScriptedHealthKit()
+        let viewModel = makeViewModel(healthKit: hk)
+
+        await viewModel.requestAuthorization()
+
+        #expect(viewModel.isAuthorized)
+        #expect(hk.medicationRequests == 1)
+    }
+
+    @Test func failedAuthorizationSkipsMedications() async {
+        let hk = ScriptedHealthKit()
+        hk.authorizationError = HealthKitServiceError.healthDataUnavailable
+        let viewModel = makeViewModel(healthKit: hk)
+
+        await viewModel.requestAuthorization()
+
+        #expect(viewModel.isAuthorized == false)
+        #expect(hk.medicationRequests == 0)
+        #expect(viewModel.statusMessage == "HealthKit is not available on this device.")
+    }
+
+    @Test func launchRestoresAuthorizationWhenAlreadyAnswered() async {
+        let hk = ScriptedHealthKit()
+        hk.needsRequest = false
+        let viewModel = makeViewModel(healthKit: hk)
+
+        await viewModel.restoreAuthorization()
+
+        #expect(viewModel.isAuthorized)
+        #expect(hk.authorizationRequests == 0)
+        #expect(hk.medicationRequests == 1)
+    }
+
+    @Test func launchKeepsButtonWhenNotYetAsked() async {
+        let hk = ScriptedHealthKit()
+        let viewModel = makeViewModel(healthKit: hk)
+
+        await viewModel.restoreAuthorization()
+
+        #expect(viewModel.isAuthorized == false)
+        #expect(hk.medicationRequests == 0)
+    }
+
     @Test func cancelExportResetsState() {
         let viewModel = makeViewModel()
 

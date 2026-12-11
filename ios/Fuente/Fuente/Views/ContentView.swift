@@ -141,6 +141,7 @@ struct ContentView: View {
                 onConnect: viewModel.applySetupLink
             )
         }
+        .task { await viewModel.restoreAuthorization() }
         .onOpenURL { url in
             do {
                 let link = try SetupLink.parse(url)
