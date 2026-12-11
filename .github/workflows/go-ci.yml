@@ -26,6 +26,20 @@ jobs:
     # Prevent runaway billing from hung jobs (default GitHub timeout is 6h).
     # 15 minutes is generous for a small Go service with ~28 tests.
     timeout-minutes: 15
+    # Throwaway PostgreSQL for the store tests, which run against both SQLite
+    # and PostgreSQL when FUENTE_TEST_POSTGRES_URL is set.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -53,4 +67,6 @@ jobs:
       - name: Test
         # go test ./... compiles all packages (including cmd/server) before
         # running tests, so a separate build step is redundant.
+        env:
+          FUENTE_TEST_POSTGRES_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
         run: go test -race ./...
