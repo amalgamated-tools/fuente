@@ -52,8 +52,13 @@ final class ScriptedHealthKit: HealthKitServiceProtocol {
         if let authorizationError { throw authorizationError }
     }
 
+    // Runs inside the medication request, so a test can hold the picker
+    // open and check what the app shows meanwhile.
+    var medicationGate: (@MainActor () async -> Void)?
+
     func requestMedicationAuthorization() async {
         medicationRequests += 1
+        await medicationGate?()
     }
 
     func needsAuthorizationRequest() async -> Bool { needsRequest }

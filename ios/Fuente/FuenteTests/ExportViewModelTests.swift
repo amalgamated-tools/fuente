@@ -42,6 +42,27 @@ struct ExportViewModelTests {
         #expect(hk.medicationRequests == 1)
     }
 
+    // The bug: the button waited on a medication picker iOS had dropped.
+    @Test func authorizedBeforeMedicationPickerCloses() async {
+        let hk = ScriptedHealthKit()
+        let viewModel = makeViewModel(healthKit: hk)
+        let (pickerOpened, opened) = AsyncStream<Void>.makeStream()
+        let (pickerClosed, close) = AsyncStream<Void>.makeStream()
+        hk.medicationGate = {
+            opened.yield()
+            for await _ in pickerClosed { break }
+        }
+
+        let flow = Task { await viewModel.requestAuthorization() }
+        for await _ in pickerOpened { break }
+
+        #expect(viewModel.isAuthorized)
+
+        close.finish()
+        await flow.value
+        #expect(hk.medicationRequests == 1)
+    }
+
     @Test func failedAuthorizationSkipsMedications() async {
         let hk = ScriptedHealthKit()
         hk.authorizationError = HealthKitServiceError.healthDataUnavailable
