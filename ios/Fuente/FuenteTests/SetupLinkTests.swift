@@ -68,7 +68,10 @@ struct SetupLinkTests {
 @MainActor
 struct SetupLinkViewModelTests {
 
-    private func makeViewModel(serverURL: String, anchors: InMemoryAnchorStore) throws -> ExportViewModel {
+    private func makeViewModel(
+        serverURL: String, anchors: InMemoryAnchorStore,
+        ping: @escaping () async throws -> Void = {}
+    ) throws -> ExportViewModel {
         let suite = "SetupLinkTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
@@ -77,7 +80,8 @@ struct SetupLinkViewModelTests {
         try settings.save(serverURL: serverURL, token: "old-token")
         return ExportViewModel(healthKit: ScriptedHealthKit(), anchors: anchors,
                                destination: RecordingDestination(), settings: settings,
-                               destinationSettings: DestinationSettings(defaults: isolatedDefaults()))
+                               destinationSettings: DestinationSettings(defaults: isolatedDefaults()),
+                               pingServer: ping)
     }
 
     private func link(_ server: String, token: String = "new-token") throws -> SetupLink {
@@ -86,7 +90,7 @@ struct SetupLinkViewModelTests {
         return try SetupLink.parse(c.url!)
     }
 
-    @Test func newServerSavesSettingsAndResetsAnchors() throws {
+    @Test func newServerSavesSettingsAndResetsAnchors() async throws {
         let anchors = InMemoryAnchorStore()
         try anchors.save(HKQueryAnchor(fromValue: 1), for: HKQuantityTypeIdentifier.heartRate.rawValue)
         let viewModel = try makeViewModel(serverURL: "http://10.0.0.2:8080", anchors: anchors)
@@ -98,10 +102,11 @@ struct SetupLinkViewModelTests {
         #expect(viewModel.settings.serverURLString == "https://fuente.example.com")
         #expect(try viewModel.settings.config().apiToken == "new-token")
         #expect(anchors.anchors.isEmpty)
-        #expect(viewModel.statusMessage == "Server changed. Next sync will send your full history.")
+        await viewModel.waitForConnectionCheck()
+        #expect(viewModel.statusMessage == "✅ Connected to your server. Server changed. Next sync will send your full history.")
     }
 
-    @Test func sameServerOnlyUpdatesToken() throws {
+    @Test func sameServerOnlyUpdatesToken() async throws {
         let anchors = InMemoryAnchorStore()
         try anchors.save(HKQueryAnchor(fromValue: 1), for: HKQuantityTypeIdentifier.heartRate.rawValue)
         let viewModel = try makeViewModel(serverURL: "http://10.0.0.2:8080", anchors: anchors)
@@ -112,20 +117,42 @@ struct SetupLinkViewModelTests {
 
         #expect(try viewModel.settings.config().apiToken == "new-token")
         #expect(anchors.anchors.count == 1)
-        #expect(viewModel.statusMessage == "Connected to http://10.0.0.2:8080/.")
+        await viewModel.waitForConnectionCheck()
+        #expect(viewModel.statusMessage == "✅ Connected to your server.")
     }
 
-    @Test func sameServerAfterAServerChangeSaysConnected() throws {
-        // The status line still reads "Server changed…" from switching
-        // servers; re-scanning the same server must not repeat it.
+    @Test func sameServerAfterAServerChangeSaysConnected() async throws {
+        // Re-scanning the same server must not repeat "Server changed…".
         let viewModel = try makeViewModel(serverURL: "http://10.0.0.2:8080", anchors: InMemoryAnchorStore())
         try viewModel.applySetupLink(try link("https://fuente.example.com"))
-        #expect(viewModel.statusMessage == "Server changed. Next sync will send your full history.")
+        await viewModel.waitForConnectionCheck()
+        #expect(viewModel.statusMessage == "✅ Connected to your server. Server changed. Next sync will send your full history.")
 
         try viewModel.applySetupLink(try link("https://fuente.example.com", token: "newer-token"))
+        await viewModel.waitForConnectionCheck()
 
-        #expect(viewModel.statusMessage == "Connected to https://fuente.example.com.")
+        #expect(viewModel.statusMessage == "✅ Connected to your server.")
         #expect(try viewModel.settings.config().apiToken == "newer-token")
+    }
+
+    @Test func connectReportsWhatTheCheckFound() async throws {
+        let cases: [(Error, String)] = [
+            (ExportClientError.unauthorized,
+             "⚠️ Saved, but the server rejected the API token. Check the token in Settings."),
+            (ExportClientError.serverRejected(statusCode: 404),
+             "Saved. This server is too old to check the connection; update it if your first sync fails."),
+            (URLError(.cannotConnectToHost),
+             "⚠️ Saved, but the server didn't respond (\(URLError(.cannotConnectToHost).localizedDescription)). Fuente will try again when you sync."),
+        ]
+        for (error, expected) in cases {
+            let viewModel = try makeViewModel(
+                serverURL: "http://10.0.0.2:8080", anchors: InMemoryAnchorStore(), ping: { throw error })
+            try viewModel.applySetupLink(try link("http://10.0.0.2:8080"))
+            await viewModel.waitForConnectionCheck()
+            #expect(viewModel.statusMessage == expected)
+            // The settings are saved even when the check fails.
+            #expect(try viewModel.settings.config().apiToken == "new-token")
+        }
     }
 
     @Test func noCurrentServerIsNotAReplacement() throws {

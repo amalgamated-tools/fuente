@@ -19,6 +19,10 @@ struct ServerConfig: Equatable {
     var streamEndpoint: URL {
         serverURL.appending(path: "api/v1/tracks/stream")
     }
+
+    var pingEndpoint: URL {
+        serverURL.appending(path: "api/v1/ping")
+    }
 }
 
 enum ServerSettingsError: LocalizedError, Equatable {

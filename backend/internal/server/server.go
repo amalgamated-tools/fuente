@@ -151,4 +151,26 @@ func (s *Server) setupRoutes() {
 	auth := middleware.BearerAuth(s.apiToken)
 	s.mux.Handle("/api/v1/tracks/stream", auth(http.HandlerFunc(s.healthHandler.StreamHealthData)))
 	s.mux.Handle("/api/v1/tracks/ingest", auth(http.HandlerFunc(s.healthHandler.HandleZipImport)))
+
+	// Lets the app check the address and token when the user connects,
+	// before the first sync. Also checks the database, so a server that's
+	// up with its database down doesn't look ready.
+	s.mux.Handle("/api/v1/ping", auth(http.HandlerFunc(s.ping)))
+}
+
+func (s *Server) ping(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if err := s.DB.DB.PingContext(ctx); err != nil {
+		slog.ErrorContext(ctx, "❌ Ping: database unavailable", slog.Any("error", err))
+		w.Header().Set("Retry-After", "5")
+		http.Error(w, "Database unavailable, try again", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = fmt.Fprint(w, `{"status":"ok"}`)
 }

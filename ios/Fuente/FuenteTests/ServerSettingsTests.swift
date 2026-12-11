@@ -214,6 +214,27 @@ struct ExportClientTests {
         #expect(StubURLProtocol.lastRequest?.value(forHTTPHeaderField: "Authorization") == nil)
     }
 
+    @Test func pingSendsTokenToPingEndpoint() async throws {
+        StubURLProtocol.statusCode = 200
+        try await makeClient(token: "secret-token").ping()
+
+        let request = try #require(StubURLProtocol.lastRequest)
+        #expect(request.httpMethod == "GET")
+        #expect(request.url?.absoluteString == "http://10.0.0.2:8080/api/v1/ping")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer secret-token")
+    }
+
+    @Test func pingReportsRejectedTokenAndMissingEndpoint() async {
+        StubURLProtocol.statusCode = 401
+        await #expect(throws: ExportClientError.unauthorized) {
+            try await makeClient(token: "wrong").ping()
+        }
+        StubURLProtocol.statusCode = 404
+        await #expect(throws: ExportClientError.serverRejected(statusCode: 404)) {
+            try await makeClient(token: "t").ping()
+        }
+    }
+
     @Test func reportsRejectedToken() async {
         StubURLProtocol.statusCode = 401
         await #expect(throws: ExportClientError.unauthorized) {

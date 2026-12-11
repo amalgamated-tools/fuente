@@ -266,7 +266,8 @@ struct ExportViewModelTests {
 
         #expect(anchors.anchors.isEmpty)
         #expect(viewModel.settings.serverURLString == "https://other.example")
-        #expect(viewModel.statusMessage == "Server changed. Next sync will send your full history.")
+        await viewModel.waitForConnectionCheck()
+        #expect(viewModel.statusMessage == "✅ Connected to your server. Server changed. Next sync will send your full history.")
     }
 
     @Test func sameServerOrTokenOnlyChangeKeepsAnchors() async throws {

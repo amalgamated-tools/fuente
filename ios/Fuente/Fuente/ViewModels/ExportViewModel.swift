@@ -32,6 +32,10 @@ final class ExportViewModel: ObservableObject {
     private var exportTask: Task<Void, Never>?
     private var exportGeneration: UInt64 = 0
 
+    // Checks the saved server address and token. Injected for tests.
+    let pingServer: () async throws -> Void
+    private var connectionCheck: Task<Void, Never>?
+
     // A parameterless initializer (rather than default argument values, which
     // are evaluated in a nonisolated context) so the MainActor-isolated
     // dependencies can be constructed in the MainActor-isolated body.
@@ -48,7 +52,8 @@ final class ExportViewModel: ObservableObject {
             ),
             settings: settings,
             destinationSettings: destinationSettings,
-            isDeviceLocked: { !UIApplication.shared.isProtectedDataAvailable }
+            isDeviceLocked: { !UIApplication.shared.isProtectedDataAvailable },
+            pingServer: { try await ExportClient(config: { try settings.config() }).ping() }
         )
     }
 
@@ -59,8 +64,10 @@ final class ExportViewModel: ObservableObject {
         settings: ServerSettings? = nil,
         destinationSettings: DestinationSettings? = nil,
         batchSize: Int = SyncEngine.defaultBatchSize,
-        isDeviceLocked: @escaping () -> Bool = { false }
+        isDeviceLocked: @escaping () -> Bool = { false },
+        pingServer: @escaping () async throws -> Void = {}
     ) {
+        self.pingServer = pingServer
         self.healthKit = healthKit
         self.anchors = anchors
         self.settings = settings ?? ServerSettings()
@@ -176,15 +183,49 @@ final class ExportViewModel: ObservableObject {
                 || !DestinationSettings.sameFolder(newBookmark, destinationSettings.folderBookmark)
         }
 
+        var changeNote: String?
         if changed {
             try anchors.reset()
-            self.statusMessage = kind == oldKind && kind == .server
+            let note = kind == oldKind && kind == .server
                 ? "Server changed. Next sync will send your full history."
                 : "Destination changed. Next sync will send your full history."
+            changeNote = note
+            self.statusMessage = note
         }
         try settings.save(serverURL: trimmed, token: token)
         destinationSettings.save(kind: kind, folderBookmark: folderBookmark)
+        if kind == .server, newURL != nil {
+            checkConnection(note: changeNote)
+        }
         return changed
+    }
+
+    // Pings the saved server and reports the result in the status line. The
+    // settings stay saved either way, so setup works while the server is
+    // briefly down. A newer check or a sync replaces an older result.
+    // `note` is kept after the result, such as the reminder that a new
+    // server gets the full history.
+    func checkConnection(note: String? = nil) {
+        connectionCheck?.cancel()
+        let suffix = note.map { " " + $0 } ?? ""
+        statusMessage = "Checking connection…" + suffix
+        let ping = pingServer
+        connectionCheck = Task { [weak self] in
+            let result: ConnectionCheck
+            do {
+                try await ping()
+                result = .connected
+            } catch {
+                result = ConnectionCheck(error: error)
+            }
+            guard let self, !Task.isCancelled, !self.isExporting else { return }
+            self.statusMessage = result.message + suffix
+        }
+    }
+
+    // Waits for the latest connection check. For tests.
+    func waitForConnectionCheck() async {
+        await connectionCheck?.value
     }
 
     // Saves server settings and makes the server the destination.
@@ -207,10 +248,7 @@ final class ExportViewModel: ObservableObject {
     func applySetupLink(_ link: SetupLink) throws {
         // saveServerSettings quietly does nothing mid-sync; say so instead.
         guard !isExporting else { throw SetupLinkError.syncInProgress }
-        let changed = try saveServerSettings(serverURL: link.serverURLString, token: link.token)
-        if !changed {
-            statusMessage = "Connected to \(link.serverURLString)."
-        }
+        try saveServerSettings(serverURL: link.serverURLString, token: link.token)
     }
 
     // Forgets sync progress so the next sync re-exports the full history.

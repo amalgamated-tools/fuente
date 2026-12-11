@@ -192,6 +192,7 @@ Copy `.env.sample` to `.env` and adjust as needed.
 The two data routes require `Authorization: Bearer <FUENTE_API_TOKEN>`. The health check is public.
 
 - `GET  /api/health`: returns `{"status":"ok"}`
+- `GET  /api/v1/ping`: checks the token and that the database is reachable. Returns `{"status":"ok"}`, `401` for a bad token, or `503` when the database is down. The app calls it when you connect.
 - `POST /api/v1/tracks/stream`: a binary protobuf `HealthExportPayload`. New records are inserted (deduplicated by UUID), and records listed in `deleted_uuids` are deleted, in one transaction. Special kinds are stored as JSON in the `detail` column of `health_records`.
 - `POST /api/v1/tracks/ingest`: a `multipart/form-data` upload of an Apple Health export ZIP in a `file` part. This route is unfinished: it checks and parses `export.xml` but doesn't store anything yet.
 
