@@ -152,10 +152,20 @@ final class SyncEngine {
 
         do {
             try await syncProfile(summary: &summary) { notice in
+                progress.currentType = HealthRecordDetail.profileType
                 progress.retry = notice
                 onProgress(progress)
             }
+            // Clear a retry the profile upload recovered from.
+            if progress.retry != nil {
+                progress.retry = nil
+                onProgress(progress)
+            }
         } catch {
+            if progress.retry != nil {
+                progress.retry = nil
+                onProgress(progress)
+            }
             if error is CancellationError || Task.isCancelled {
                 summary.cancelled = true
             } else if Self.isLockError(error) || isDeviceLocked() {

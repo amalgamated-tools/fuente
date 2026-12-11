@@ -299,7 +299,9 @@ final class ExportViewModel: ObservableObject {
 
         let types = healthKit.typesToSync
         let summary = await engine.sync(types: types) { [weak self] progress in
-            guard let self, self.exportGeneration == generation else { return }
+            // A cancelled sync keeps retrying its in-flight upload; don't let
+            // that overwrite "Export cancelled."
+            guard let self, self.exportGeneration == generation, self.isExporting else { return }
             self.exportProgress = progress.totalTypes == 0
                 ? 1.0
                 : Double(progress.completedTypes) / Double(progress.totalTypes)

@@ -130,10 +130,15 @@ final class RecordingDestination: SyncDestination {
 
     // Retries announced for these types before the batch is accepted.
     var retriesBeforeAccept: [String: [RetryNotice]] = [:]
+    // Run just before and just after each retry is announced.
+    var beforeRetry: () -> Void = {}
+    var afterRetry: () -> Void = {}
 
     func deliver(_ batch: SyncBatch, onRetry: @escaping (RetryNotice) -> Void) async throws {
         for notice in retriesBeforeAccept[batch.typeIdentifier] ?? [] {
+            beforeRetry()
             onRetry(notice)
+            afterRetry()
         }
         try await deliver(batch)
     }
@@ -372,6 +377,25 @@ struct SyncEngineTests {
         for (index, update) in updates.enumerated() where update.retry != nil {
             #expect(updates[(index + 1)...].contains { $0.retry == nil })
         }
+    }
+
+    // A profile retry names the profile and is cleared once it goes through.
+    @Test func profileRetryNamesProfileAndClearsAfterward() async {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        hk.profile = profileRecord(bloodType: 1)
+        let destination = RecordingDestination()
+        let notice = RetryNotice(attempt: 1, maxAttempts: 5, delay: .seconds(2))
+        destination.retriesBeforeAccept = [HealthRecordDetail.profileType: [notice]]
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination)
+        var updates: [SyncProgress] = []
+
+        let summary = await engine.sync(types: [heartRateType]) { updates.append($0) }
+
+        #expect(summary.recoveredOutages == 1)
+        let retrying = updates.first { $0.retry != nil }
+        #expect(retrying?.currentType == HealthRecordDetail.profileType)
+        #expect(updates.last?.retry == nil)
     }
 
     @Test func syncWithoutRetriesHasNoRecoveredOutages() async {

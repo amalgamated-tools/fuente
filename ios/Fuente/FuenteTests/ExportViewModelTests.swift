@@ -201,6 +201,32 @@ struct ExportViewModelTests {
         #expect(viewModel.statusMessage == "✅ Synced 1 new.")
     }
 
+    // A cancelled sync's upload keeps retrying in the background; its
+    // retry notices must not replace "Export cancelled."
+    @Test func retryAfterCancelKeepsCancelledMessage() async throws {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        let destination = RecordingDestination()
+        destination.retriesBeforeAccept = [
+            heartRateType.identifier: [RetryNotice(attempt: 1, maxAttempts: 5, delay: .seconds(2))],
+        ]
+        let viewModel = ExportViewModel(
+            healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination, batchSize: 10
+        )
+        var messageDuringRetry: String?
+        destination.beforeRetry = { viewModel.cancelExport() }
+        destination.afterRetry = { messageDuringRetry = viewModel.statusMessage }
+
+        viewModel.startExport()
+        try await waitUntil { destination.batches.count == 1 }
+
+        // Checked while the retry is pending; the sync finishing would set
+        // "Export cancelled." again and hide an overwrite.
+        #expect(messageDuringRetry == "Export cancelled.")
+        #expect(viewModel.statusMessage == "Export cancelled.")
+        #expect(viewModel.isExporting == false)
+    }
+
     @Test func messageWhenEveryTypeFailedSaysNothingSynced() {
         let summary = SyncSummary(failedTypes: [HKQuantityTypeIdentifier.stepCount.rawValue])
 
