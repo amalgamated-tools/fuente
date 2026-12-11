@@ -87,7 +87,7 @@ Times are ISO 8601 in the time zone where the sample was recorded. Special kinds
 
 ## Getting the app
 
-Fuente isn't on the App Store yet. Until it is, build it with Xcode:
+Fuente is in App Store review. Until it's approved, build it with Xcode:
 
 1. Open `ios/Fuente/Fuente.xcodeproj` in Xcode 26 or later.
 2. Select the **Fuente** target. Under **Signing & Capabilities**, pick your own team and change the bundle identifier to one of yours, for example `com.yourname.Fuente`.
@@ -105,15 +105,43 @@ The button creates the services in [`render.yaml`](render.yaml): the Fuente serv
 
 After the deploy finishes:
 
-1. In the Render Dashboard, open the **fuente** service, go to **Environment**, and copy `FUENTE_API_TOKEN`.
-2. Show a setup QR code from your own machine, using the service's `onrender.com` address:
+1. In the Render Dashboard, open the **fuente** service and click **Shell**. The shell runs inside the service, so the token is already set.
+2. Show a setup QR code, using the service's `onrender.com` address:
 
-   ```bash
-   cd backend
-   FUENTE_API_TOKEN=<token> go run ./cmd/server setup-qr --url https://fuente-xxxx.onrender.com
+   ```sh
+   ./fuente setup-qr --url https://fuente-xxxx.onrender.com
    ```
 
-3. Scan the code with the iPhone Camera app, or enter the address and token by hand (see [Connecting the app by hand](#connecting-the-app-by-hand)).
+   If the code won't scan, zoom the browser out or make the window bigger.
+
+3. Scan the code with the iPhone Camera app, tap the Fuente banner, and tap **Connect**. Or enter the address and the token from **Environment** by hand (see [Connecting the app by hand](#connecting-the-app-by-hand)).
+
+The Shell tab needs a paid instance type, which the Blueprint uses. Close the shell afterwards, since the QR code contains your token.
+
+**Database size.** The Blueprint starts the database on `basic-256mb`. During a first sync of several years of Health data, a database that small has restarted mid-upload, and the app showed server errors. The app picks up where it left off on the next sync, but a larger plan such as `basic-1gb` gives it more room.
+
+#### Checking what was synced
+
+The database only accepts connections from your Render services, so query it from the same **Shell** tab. The image doesn't include `psql`, so install it first. The install is lost at the next deploy.
+
+```sh
+apk add --no-cache postgresql-client
+psql "$DATABASE_URL"
+```
+
+```sql
+-- Records per type, most first
+SELECT type, count(*) AS records, min(start_date) AS earliest, max(start_date) AS latest
+FROM health_records GROUP BY type ORDER BY records DESC;
+
+-- Total records, and when the newest one arrived
+SELECT count(*), max(created_at) AS last_received FROM health_records;
+
+-- Workouts
+SELECT count(*) FROM workouts;
+```
+
+Type `\dt` to list the tables and `\q` to quit. The same queries work on a Docker or local PostgreSQL database. For SQLite, use `sqlite3` on the file at `DATABASE_PATH`.
 
 ### With Docker
 
