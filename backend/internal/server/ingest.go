@@ -2,11 +2,15 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"sort"
+	"strings"
 
 	"github.com/amalgamated-tools/fuente/internal/pb"
 	"github.com/amalgamated-tools/fuente/internal/store"
@@ -62,9 +66,15 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 
 	records := payload.GetRecords()
 	deletedUUIDs := payload.GetDeletedUuids()
+	// The batch ID is logged on each line about this batch, so a retried
+	// batch shows up as the same ID on each attempt.
+	batchID := BatchID(records, deletedUUIDs)
 	slog.InfoContext(ctx, "✅ Parsed payload",
+		slog.String("batch_id", batchID),
 		slog.Int("records_total", len(records)),
 		slog.Int("deleted_total", len(deletedUUIDs)),
+		slog.Int("bytes", len(body)),
+		slog.String("types", typeCounts(records)),
 	)
 
 	if slog.Default().Enabled(ctx, slog.LevelDebug) {
@@ -81,7 +91,7 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 
 	result, err := h.store.ApplyChanges(ctx, records, deletedUUIDs)
 	if err != nil {
-		slog.ErrorContext(ctx, "❌ Failed to persist records", slog.Any("error", err))
+		slog.ErrorContext(ctx, "❌ Failed to persist records", slog.String("batch_id", batchID), slog.Any("error", err))
 		if isDatabaseUnavailable(err) {
 			// Nothing was committed; the app waits and sends the batch again.
 			w.Header().Set("Retry-After", "5")
@@ -91,6 +101,13 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
+
+	slog.InfoContext(ctx, "💾 Persisted batch",
+		slog.String("batch_id", batchID),
+		slog.Int("inserted", result.Inserted),
+		slog.Int("skipped", result.Skipped),
+		slog.Int("deleted", result.Deleted),
+	)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -208,4 +225,53 @@ func logRecord(ctx context.Context, n int, record *pb.HealthRecord) {
 			)
 		}
 	}
+}
+
+// BatchID identifies a batch by the UUIDs it carries, in order. A batch the
+// app sends again after a failure gets the same ID; it's 12 hex characters
+// of a SHA-256, enough to tell batches apart in logs.
+func BatchID(records []*pb.HealthRecord, deletedUUIDs []string) string {
+	h := sha256.New()
+	for _, r := range records {
+		h.Write([]byte(r.GetUuid()))
+		h.Write([]byte{0})
+	}
+	// Separates the two lists, so moving a UUID from one to the other
+	// changes the ID.
+	h.Write([]byte{1})
+	for _, u := range deletedUUIDs {
+		h.Write([]byte(u))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}
+
+// typeCounts summarises a batch as "Type=count" pairs, most common first,
+// with the HealthKit prefixes dropped to keep the log line short.
+func typeCounts(records []*pb.HealthRecord) string {
+	counts := map[string]int{}
+	for _, r := range records {
+		// "HKQuantityTypeIdentifierHeartRate" becomes "HeartRate". A name
+		// that ends in "Identifier", like HKWorkoutTypeIdentifier, is kept.
+		t := r.GetType()
+		if i := strings.LastIndex(t, "Identifier"); i >= 0 && i+len("Identifier") < len(t) {
+			t = t[i+len("Identifier"):]
+		}
+		counts[t]++
+	}
+	types := make([]string, 0, len(counts))
+	for t := range counts {
+		types = append(types, t)
+	}
+	sort.Slice(types, func(i, j int) bool {
+		if counts[types[i]] != counts[types[j]] {
+			return counts[types[i]] > counts[types[j]]
+		}
+		return types[i] < types[j]
+	})
+	parts := make([]string, len(types))
+	for i, t := range types {
+		parts[i] = fmt.Sprintf("%s=%d", t, counts[t])
+	}
+	return strings.Join(parts, ",")
 }
