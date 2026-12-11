@@ -46,6 +46,10 @@ func TestRoutes_RequireToken(t *testing.T) {
 		// protobuf is a valid empty payload, and an empty upload has no ZIP.
 		{"stream with token", http.MethodPost, "/api/v1/tracks/stream", "Bearer " + token, http.StatusOK},
 		{"ingest with token", http.MethodPost, "/api/v1/tracks/ingest", "Bearer " + token, http.StatusBadRequest},
+		{"ping without token", http.MethodGet, "/api/v1/ping", "", http.StatusUnauthorized},
+		{"ping with wrong token", http.MethodGet, "/api/v1/ping", "Bearer wrong", http.StatusUnauthorized},
+		{"ping with token", http.MethodGet, "/api/v1/ping", "Bearer " + token, http.StatusOK},
+		{"ping rejects POST", http.MethodPost, "/api/v1/ping", "Bearer " + token, http.StatusMethodNotAllowed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -59,5 +63,21 @@ func TestRoutes_RequireToken(t *testing.T) {
 				t.Fatalf("status = %d, want %d (body %q)", rr.Code, tt.want, rr.Body.String())
 			}
 		})
+	}
+}
+
+// A server whose database is down answers the ping with 503, so the app
+// doesn't report it as ready.
+func TestPing_DatabaseDownReturns503(t *testing.T) {
+	const token = "0123456789abcdef-secret"
+	s := newTestServer(t, token)
+	s.DB.DB.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/ping", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rr := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, req)
+	if rr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503 (body %q)", rr.Code, rr.Body.String())
 	}
 }
