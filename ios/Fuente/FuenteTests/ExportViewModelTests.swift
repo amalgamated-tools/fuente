@@ -254,6 +254,15 @@ struct ExportViewModelTests {
             + "Synced 12 new so far. Tap Sync to continue where it left off.")
     }
 
+    @Test func friendlyNameStripsEveryHealthKitPrefix() {
+        #expect(ExportViewModel.friendlyName(HKQuantityTypeIdentifier.stepCount.rawValue) == "StepCount")
+        #expect(ExportViewModel.friendlyName(HKCategoryTypeIdentifier.appleStandHour.rawValue) == "AppleStandHour")
+        #expect(ExportViewModel.friendlyName(HKObjectType.electrocardiogramType().identifier) == "Electrocardiogram")
+        #expect(ExportViewModel.friendlyName(HKCorrelationTypeIdentifier.bloodPressure.rawValue) == "BloodPressure")
+        #expect(ExportViewModel.friendlyName("HKWorkoutTypeIdentifier") == "Workout")
+        #expect(ExportViewModel.friendlyName(HealthRecordDetail.profileType) == "Profile")
+    }
+
     @Test func progressMessageSaysWhenWaitingToRetry() {
         var progress = SyncProgress(
             completedTypes: 0, totalTypes: 2,

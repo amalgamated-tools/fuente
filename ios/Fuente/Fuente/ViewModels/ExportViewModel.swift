@@ -386,11 +386,11 @@ final class ExportViewModel: ObservableObject {
         return names.joined(separator: ", ") + (rest > 0 ? " and \(rest) more" : "")
     }
 
+    // Shares the folder export's names, so every HealthKit prefix is
+    // stripped, including HKDataTypeIdentifier (ECGs) and correlations.
     static func friendlyName(_ identifier: String) -> String {
-        identifier
-            .replacingOccurrences(of: "HKQuantityTypeIdentifier", with: "")
-            .replacingOccurrences(of: "HKCategoryTypeIdentifier", with: "")
-            .replacingOccurrences(of: "HKWorkoutTypeIdentifier", with: "Workouts")
+        if identifier == HealthRecordDetail.profileType { return "Profile" }
+        return FolderExportWriter.typeName(for: identifier)
     }
 
     private func cancelIfOwned(generation: UInt64) -> SyncSummary? {
