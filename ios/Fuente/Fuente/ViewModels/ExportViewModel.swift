@@ -296,6 +296,12 @@ final class ExportViewModel: ObservableObject {
                 + "Tap Sync to continue where it left off."
         }
 
+        if summary.pausedForUnavailable {
+            let reason = summary.failureReasons.first.map { " (\($0))" } ?? ""
+            return "⏸️ Sync paused because the server isn't responding\(reason). "
+                + "Synced \(counts) so far. Tap Sync to continue where it left off."
+        }
+
         if summary.failedTypes.isEmpty {
             return summary.recordsSent == 0 && summary.deletionsSent == 0
                 ? "✅ Up to date — \(counts)."

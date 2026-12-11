@@ -33,6 +33,10 @@ struct SyncSummary: Equatable {
     // The device locked mid-sync. Health data can't be read while locked,
     // so the sync stopped instead of failing every remaining type.
     var pausedForLock = false
+    // The destination stayed unreachable after retries, so the sync stopped
+    // instead of failing every remaining type. The reason is in
+    // failureReasons.
+    var pausedForUnavailable = false
 }
 
 final class SyncEngine {
@@ -116,6 +120,12 @@ final class SyncEngine {
                     summary.pausedForLock = true
                     return summary
                 }
+                if error is DestinationUnavailableError {
+                    Self.logger.error("Destination unavailable during sync of \(type.identifier, privacy: .public); pausing: \(error.localizedDescription)")
+                    summary.pausedForUnavailable = true
+                    summary.failureReasons = [Self.reason(for: error)]
+                    return summary
+                }
                 Self.logger.error("Sync failed for \(type.identifier, privacy: .public): \(error.localizedDescription)")
                 summary.failedTypes.append(type.identifier)
                 let reason = Self.reason(for: error)
@@ -135,6 +145,9 @@ final class SyncEngine {
                 summary.cancelled = true
             } else if Self.isLockError(error) || isDeviceLocked() {
                 summary.pausedForLock = true
+            } else if error is DestinationUnavailableError {
+                summary.pausedForUnavailable = true
+                summary.failureReasons = [Self.reason(for: error)]
             } else {
                 Self.logger.error("Profile sync failed: \(error.localizedDescription)")
                 summary.failedTypes.append(HealthRecordDetail.profileType)

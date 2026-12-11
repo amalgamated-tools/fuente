@@ -42,6 +42,16 @@ enum ServerDestinationError: LocalizedError, Equatable {
     }
 }
 
+// The destination stayed unreachable after every retry. The engine stops the
+// sync instead of failing each remaining type the same way.
+struct DestinationUnavailableError: LocalizedError {
+    let underlying: Error
+
+    var errorDescription: String? {
+        underlying.localizedDescription
+    }
+}
+
 // Sends each batch to the Fuente backend as a HealthExportPayload.
 struct ServerDestination: SyncDestination {
     let client: any ExportClientProtocol
@@ -49,6 +59,11 @@ struct ServerDestination: SyncDestination {
     // Well under the server's 64 MiB body limit. One batch of long workout
     // routes can pass it, at about 90 bytes for each GPS point.
     var maxUploadBytes = 16 << 20
+    // Waits before each resend of a batch that failed with a transient
+    // error, about a minute in all. A small database restarting under the
+    // first full sync was back within about ten seconds.
+    var retryDelays: [Duration] = [.seconds(2), .seconds(4), .seconds(8), .seconds(16), .seconds(30)]
+    var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
     func prepare() throws {
         try client.validateConfig()
@@ -83,7 +98,7 @@ struct ServerDestination: SyncDestination {
             return
         }
 
-        let reply = try await client.upload(data)
+        let reply = try await uploadWithRetries(data)
 
         // Servers from before deleted_uuids existed reply 200 and silently
         // ignore deletions. Accepting that would advance the anchor past
@@ -99,6 +114,24 @@ struct ServerDestination: SyncDestination {
         let required = batch.records.map(Self.requiredDetailVersion).max() ?? 0
         if required > 0, Self.detailVersion(in: reply) < required {
             throw ServerDestinationError.detailNotAcknowledged
+        }
+    }
+
+    // Resends the same payload after a transient failure. Once the retries
+    // run out, throws DestinationUnavailableError so the sync stops.
+    private func uploadWithRetries(_ data: Data) async throws -> String {
+        var attempt = 0
+        while true {
+            do {
+                return try await client.upload(data)
+            } catch {
+                guard isTransientUploadError(error) else { throw error }
+                guard attempt < retryDelays.count else {
+                    throw DestinationUnavailableError(underlying: error)
+                }
+                try await sleep(retryDelays[attempt])
+                attempt += 1
+            }
         }
     }
 

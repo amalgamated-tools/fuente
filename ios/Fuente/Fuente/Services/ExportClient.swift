@@ -37,6 +37,36 @@ enum ExportClientError: LocalizedError, Equatable {
     }
 }
 
+extension ExportClientError {
+    // Server errors that a resend may fix: the server or its database is
+    // restarting, or a proxy in front of it timed out.
+    var isTransient: Bool {
+        if case .serverRejected(let statusCode) = self {
+            return [500, 502, 503, 504].contains(statusCode)
+        }
+        return false
+    }
+}
+
+// Whether an upload failure may succeed if sent again: a transient server
+// error, or the connection dropping or timing out. Resending is safe because
+// the server skips records it already stored.
+func isTransientUploadError(_ error: Error) -> Bool {
+    if let error = error as? ExportClientError {
+        return error.isTransient
+    }
+    if let error = error as? URLError {
+        switch error.code {
+        case .timedOut, .networkConnectionLost, .cannotConnectToHost,
+             .notConnectedToInternet, .dnsLookupFailed, .cannotFindHost:
+            return true
+        default:
+            return false
+        }
+    }
+    return false
+}
+
 // Refuses every redirect. The Fuente server never redirects this endpoint,
 // and following a 307/308 would resend the health data and token to an
 // address that never passed ServerSettings' checks, such as plain HTTP to a
