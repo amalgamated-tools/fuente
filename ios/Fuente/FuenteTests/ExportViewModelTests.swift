@@ -216,6 +216,18 @@ struct ExportViewModelTests {
             + "Tap Sync to continue where it left off.")
     }
 
+    @Test func messageForUnavailablePauseGivesReasonAndHowToContinue() {
+        let summary = SyncSummary(
+            recordsSent: 12,
+            failureReasons: ["Server rejected payload with status: 503"],
+            pausedForUnavailable: true
+        )
+
+        #expect(ExportViewModel.message(for: summary)
+            == "⏸️ Sync paused because the server isn't responding (Server rejected payload with status: 503). "
+            + "Synced 12 new so far. Tap Sync to continue where it left off.")
+    }
+
     // With many failures, the list is cut short so the reasons stay visible.
     @Test func messageListsFirstFailuresAndCountsTheRest() {
         let ids: [HKQuantityTypeIdentifier] = [

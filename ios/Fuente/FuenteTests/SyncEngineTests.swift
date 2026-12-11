@@ -125,9 +125,12 @@ final class RecordingDestination: SyncDestination {
     // Whether delivery saw a cancellation, recorded after afterAccept runs.
     var deliveriesSawCancellation: [Bool] = []
 
+    // The error thrown for rejected types.
+    var rejection: Error = URLError(.cannotConnectToHost)
+
     func deliver(_ batch: SyncBatch) async throws {
         if rejectingTypes.contains(batch.typeIdentifier) {
-            throw URLError(.cannotConnectToHost)
+            throw rejection
         }
         batches.append(batch)
         afterAccept()
@@ -305,6 +308,32 @@ struct SyncEngineTests {
 
         #expect(summary == SyncSummary(pausedForLock: true))
         #expect(destination.batches.isEmpty)
+    }
+
+    // When the server stays down after retries, the sync stops instead of
+    // failing every remaining type, and the next sync resumes there.
+    @Test func unavailableDestinationPausesSyncAndNextSyncResumes() async {
+        let hk = ScriptedHealthKit()
+        let hr = heartRateSample()
+        let steps = stepSample()
+        hk.append([.add(hr)], to: heartRateType)
+        hk.append([.add(steps)], to: stepCountType)
+        let destination = RecordingDestination()
+        destination.rejectingTypes = [heartRateType.identifier]
+        let down = DestinationUnavailableError(underlying: ExportClientError.serverRejected(statusCode: 503))
+        destination.rejection = down
+        let engine = SyncEngine(healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination, batchSize: 10)
+
+        let first = await engine.sync(types: [heartRateType, stepCountType])
+
+        #expect(first == SyncSummary(failureReasons: [down.localizedDescription], pausedForUnavailable: true))
+        #expect(destination.batches.isEmpty)
+
+        destination.rejectingTypes = []
+        let second = await engine.sync(types: [heartRateType, stepCountType])
+
+        #expect(second == SyncSummary(recordsSent: 2))
+        #expect(destination.allRecordUUIDs == [hr.uuid.uuidString, steps.uuid.uuidString])
     }
 
     // The same cause across many types is reported once, without type names.
@@ -559,6 +588,87 @@ struct ServerDestinationTests {
         // it deletes, so a later part carrying a deleted record would undo it.
         #expect(payloads.flatMap(\.deletedUuids) == ["gone-1"])
         #expect(payloads.last?.deletedUuids == ["gone-1"])
+    }
+
+    // Fails the first `failures` uploads with `error`, then accepts.
+    final class FlakyClient: ExportClientProtocol {
+        var failures: Int
+        let error: Error
+        var attempts = 0
+        init(failures: Int, error: Error) {
+            self.failures = failures
+            self.error = error
+        }
+        func upload(_ payload: Data) async throws -> String {
+            attempts += 1
+            if attempts <= failures { throw error }
+            return #"{"inserted":1,"skipped":0,"deleted":0}"#
+        }
+    }
+
+    final class SleepRecorder: @unchecked Sendable {
+        var delays: [Duration] = []
+    }
+
+    private func flakyDestination(_ client: FlakyClient, sleeps: SleepRecorder) -> ServerDestination {
+        var destination = ServerDestination(client: client, userID: "tester")
+        destination.retryDelays = [.seconds(1), .seconds(2), .seconds(3)]
+        destination.sleep = { sleeps.delays.append($0) }
+        return destination
+    }
+
+    private var oneRecordBatch: SyncBatch {
+        var record = Health_HealthRecord()
+        record.uuid = "r-1"
+        return SyncBatch(typeIdentifier: heartRateType.identifier, records: [record], deletedUUIDs: [])
+    }
+
+    @Test(arguments: [
+        ExportClientError.serverRejected(statusCode: 500) as Error,
+        ExportClientError.serverRejected(statusCode: 502),
+        ExportClientError.serverRejected(statusCode: 503),
+        ExportClientError.serverRejected(statusCode: 504),
+        URLError(.timedOut),
+        URLError(.networkConnectionLost),
+        URLError(.cannotConnectToHost),
+    ])
+    func retriesTransientFailuresThenSucceeds(error: Error) async throws {
+        let client = FlakyClient(failures: 2, error: error)
+        let sleeps = SleepRecorder()
+
+        try await flakyDestination(client, sleeps: sleeps).deliver(oneRecordBatch)
+
+        #expect(client.attempts == 3)
+        #expect(sleeps.delays == [.seconds(1), .seconds(2)])
+    }
+
+    @Test func givesUpAfterRetriesAsUnavailable() async {
+        let client = FlakyClient(failures: .max, error: ExportClientError.serverRejected(statusCode: 503))
+        let sleeps = SleepRecorder()
+
+        await #expect(throws: DestinationUnavailableError.self) {
+            try await flakyDestination(client, sleeps: sleeps).deliver(oneRecordBatch)
+        }
+        #expect(client.attempts == 4)
+        #expect(sleeps.delays == [.seconds(1), .seconds(2), .seconds(3)])
+    }
+
+    @Test(arguments: [
+        ExportClientError.unauthorized as Error,
+        ExportClientError.serverRejected(statusCode: 400),
+        ExportClientError.serverRejected(statusCode: 413),
+        ExportClientError.redirected(to: "https://example.com"),
+        URLError(.badURL),
+    ])
+    func doesNotRetryPermanentFailures(error: Error) async {
+        let client = FlakyClient(failures: .max, error: error)
+        let sleeps = SleepRecorder()
+
+        await #expect(throws: (any Error).self) {
+            try await flakyDestination(client, sleeps: sleeps).deliver(oneRecordBatch)
+        }
+        #expect(client.attempts == 1)
+        #expect(sleeps.delays.isEmpty)
     }
 
     @Test func deliversRecordsAndDeletionsAsOnePayload() async throws {

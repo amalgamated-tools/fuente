@@ -82,6 +82,12 @@ func (h *HealthHandler) StreamHealthData(w http.ResponseWriter, r *http.Request)
 	result, err := h.store.ApplyChanges(ctx, records, deletedUUIDs)
 	if err != nil {
 		slog.ErrorContext(ctx, "❌ Failed to persist records", slog.Any("error", err))
+		if isDatabaseUnavailable(err) {
+			// Nothing was committed; the app waits and sends the batch again.
+			w.Header().Set("Retry-After", "5")
+			http.Error(w, "Database unavailable, try again", http.StatusServiceUnavailable)
+			return
+		}
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
