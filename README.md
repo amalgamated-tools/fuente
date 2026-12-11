@@ -22,6 +22,8 @@ To export everything again from scratch, tap **Re-export Everything on Next Sync
 
 ## Quick start: send to your own server
 
+To host it on Render instead of your own machine, see [On Render](#on-render).
+
 1. Start the server with Docker:
 
    ```bash
@@ -94,6 +96,24 @@ Fuente isn't on the App Store yet. Until it is, build it with Xcode:
 ## Running the server
 
 The server is optional. You only need it if you want your data in a database.
+
+### On Render
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/amalgamated-tools/fuente)
+
+The button creates the services in [`render.yaml`](render.yaml): the Fuente server, built from `backend/Dockerfile`, and a PostgreSQL database. Render generates `FUENTE_API_TOKEN` for you. Both use paid instance types, because a free database is deleted after 30 days. You can pick different plans before you apply the Blueprint.
+
+After the deploy finishes:
+
+1. In the Render Dashboard, open the **fuente** service, go to **Environment**, and copy `FUENTE_API_TOKEN`.
+2. Show a setup QR code from your own machine, using the service's `onrender.com` address:
+
+   ```bash
+   cd backend
+   FUENTE_API_TOKEN=<token> go run ./cmd/server setup-qr --url https://fuente-xxxx.onrender.com
+   ```
+
+3. Scan the code with the iPhone Camera app, or enter the address and token by hand (see [Connecting the app by hand](#connecting-the-app-by-hand)).
 
 ### With Docker
 

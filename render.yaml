@@ -1,0 +1,36 @@
+# Render Blueprint for the Fuente server.
+# Deploy with the "Deploy to Render" button in README.md, or create a
+# Blueprint in the Render Dashboard pointing at this repo.
+# Schema: https://render.com/schema/render.yaml.json
+
+databases:
+  - name: fuente-db
+    databaseName: fuente
+    user: fuente
+    plan: basic-256mb
+    ipAllowList: [] # reachable only from your Render services
+
+services:
+  - type: web
+    name: fuente
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    buildFilter:
+      paths:
+        - backend/**
+        - render.yaml
+    envVars:
+      - key: FUENTE_API_TOKEN
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: fuente-db
+          property: connectionString
+      - key: LOG_FORMAT
+        value: json
+      - key: LOG_LEVEL
+        value: info
