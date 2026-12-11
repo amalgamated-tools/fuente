@@ -29,12 +29,15 @@ struct ContentView: View {
             .padding(.top, 20)
             
             // While syncing, the status shows under the progress bar instead.
-            Text(viewModel.statusMessage)
-                .font(Brand.medium(15, relativeTo: .subheadline))
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-                .opacity(viewModel.isExporting ? 0 : 1)
+            // Removing it (not just hiding it) frees its space; the Spacer
+            // below absorbs the change, so nothing visible moves.
+            if !viewModel.isExporting {
+                Text(viewModel.statusMessage)
+                    .font(Brand.medium(15, relativeTo: .subheadline))
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+            }
             
             Spacer()
             
