@@ -1,0 +1,181 @@
+//
+//  BackgroundDeliveryTests.swift
+//  FuenteTests
+//
+//  Covers BackgroundDelivery: syncing when HealthKit reports new data,
+//  and turning background delivery on only after the first full sync.
+//
+
+import Combine
+import Foundation
+import HealthKit
+import Testing
+@testable import Fuente
+
+@MainActor
+struct BackgroundDeliveryTests {
+    // Stands in for HealthKit: records what was asked of it, and lets a
+    // test report a change the way an observer query would.
+    final class FakeObserver: HealthChangeObserving, @unchecked Sendable {
+        private(set) var observed: [HKSampleType] = []
+        private(set) var deliveryCalls: [String] = []
+        private var onChange: (@Sendable (@escaping @Sendable () -> Void) -> Void)?
+
+        func observeChanges(to types: [HKSampleType], onChange: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void) {
+            observed = types
+            self.onChange = onChange
+        }
+
+        func enableBackgroundDelivery(for types: [HKSampleType]) async {
+            deliveryCalls.append("on \(types.count)")
+        }
+
+        func disableBackgroundDelivery() async {
+            deliveryCalls.append("off")
+        }
+
+        // Reports a change and returns a flag set once it's handled.
+        func reportChange() -> Handled {
+            let handled = Handled()
+            onChange? { Task { @MainActor in handled.done = true } }
+            return handled
+        }
+    }
+
+    final class Handled: @unchecked Sendable { var done = false }
+
+    final class Counter { var syncs = 0; var active = false }
+
+    private let bloodPressure = HKCorrelationType.correlationType(forIdentifier: .bloodPressure)!
+
+    private func makeDelivery(
+        _ observer: FakeObserver,
+        counter: Counter,
+        result: BackgroundSyncResult = .locked,
+        duringSync: @escaping () async -> Void = {}
+    ) -> BackgroundDelivery {
+        BackgroundDelivery(
+            observer: observer,
+            types: [heartRateType, bloodPressure],
+            sync: {
+                counter.syncs += 1
+                await duringSync()
+                return result
+            },
+            isAppActive: { counter.active },
+            settle: .milliseconds(20)
+        )
+    }
+
+    // Lets the main actor run the tasks the observer's callbacks start.
+    private func settle() async {
+        for _ in 0..<20 { await Task.yield() }
+    }
+
+    @Test func observesEveryTypeExceptCorrelations() {
+        let observer = FakeObserver()
+        let delivery = makeDelivery(observer, counter: Counter())
+        delivery.start(ready: Just(false))
+        #expect(observer.observed == [heartRateType])
+    }
+
+    @Test func runsOneSyncForChangesReportedTogether() async {
+        let observer = FakeObserver()
+        let counter = Counter()
+        let delivery = makeDelivery(observer, counter: counter)
+        delivery.start(ready: Just(false))
+
+        let reports = (0..<5).map { _ in observer.reportChange() }
+        await settle()
+        await delivery.waitForSync()
+        await settle()
+
+        #expect(counter.syncs == 1)
+        #expect(reports.allSatisfy { $0.done })
+    }
+
+    // A change reported while a sync runs may have come after its type
+    // was read, so it gets a sync of its own.
+    @Test func syncsAgainForAChangeReportedMidSync() async {
+        let observer = FakeObserver()
+        let counter = Counter()
+        var late: Handled?
+        let delivery = makeDelivery(observer, counter: counter) {
+            if counter.syncs == 1 {
+                late = observer.reportChange()
+                for _ in 0..<20 { await Task.yield() }
+            }
+        }
+        delivery.start(ready: Just(false))
+
+        let first = observer.reportChange()
+        await settle()
+        await delivery.waitForSync()
+        await settle()
+
+        #expect(counter.syncs == 2)
+        #expect(first.done)
+        #expect(late?.done == true)
+    }
+
+    // With the app open the person syncs themselves. This also skips the
+    // report each observer makes when it starts.
+    @Test func leavesChangesAloneWhileTheAppIsOnScreen() async {
+        let observer = FakeObserver()
+        let counter = Counter()
+        counter.active = true
+        let delivery = makeDelivery(observer, counter: counter)
+        delivery.start(ready: Just(false))
+
+        let report = observer.reportChange()
+        await settle()
+        await delivery.waitForSync()
+
+        #expect(counter.syncs == 0)
+        #expect(report.done)
+    }
+
+    @Test func turnsDeliveryOnAfterTheFullSyncAndOffAfterAReset() async {
+        let observer = FakeObserver()
+        let ready = CurrentValueSubject<Bool, Never>(false)
+        let delivery = makeDelivery(observer, counter: Counter())
+        delivery.start(ready: ready)
+        await delivery.waitForDeliveryUpdate()
+
+        ready.send(true)
+        ready.send(true)
+        await delivery.waitForDeliveryUpdate()
+        ready.send(false)
+        await delivery.waitForDeliveryUpdate()
+
+        #expect(observer.deliveryCalls == ["off", "on 1", "off"])
+    }
+
+    @Test func startsOnlyOnce() {
+        let observer = FakeObserver()
+        let ready = CurrentValueSubject<Bool, Never>(true)
+        let delivery = makeDelivery(observer, counter: Counter())
+        delivery.start(ready: ready)
+        delivery.start(ready: Just(false))
+        #expect(observer.observed.count == 1)
+    }
+
+    // The flag background delivery follows: set by a sync that reaches
+    // the end, cleared by a reset or a new destination.
+    @Test func viewModelReportsWhenTheFullSyncIsDone() async throws {
+        let hk = ScriptedHealthKit()
+        hk.needsRequest = false
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        let anchors = InMemoryAnchorStore()
+        let viewModel = ExportViewModel(healthKit: hk, anchors: anchors, destination: RecordingDestination())
+        #expect(!viewModel.fullSyncDone)
+
+        _ = await viewModel.startExport().value
+        #expect(viewModel.fullSyncDone)
+        #expect(ExportViewModel(healthKit: hk, anchors: anchors, destination: RecordingDestination()).fullSyncDone)
+
+        viewModel.resetSyncState()
+        #expect(!viewModel.fullSyncDone)
+        #expect(!viewModel.hasCompletedFullSync)
+    }
+}
