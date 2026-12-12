@@ -1,0 +1,19 @@
+apiVersion: 1
+
+datasources:
+  - name: Fuente
+    uid: fuente
+    type: grafana-postgresql-datasource
+    url: ${FUENTE_DB_HOST}:${FUENTE_DB_PORT}
+    user: ${FUENTE_DB_USER}
+    isDefault: true
+    editable: false
+    jsonData:
+      database: ${FUENTE_DB_NAME}
+      sslmode: ${FUENTE_DB_SSLMODE}
+      postgresVersion: 1500
+      timescaledb: false
+    secureJsonData:
+      # Unbraced on purpose: Grafana expands ${...} twice, which would
+      # mangle a password containing "$".
+      password: $FUENTE_DB_PASSWORD
