@@ -55,6 +55,18 @@ struct SyncHistoryTests {
         #expect(reopened.entries.map(\.outcome) == [.pausedForLock, .completed])
     }
 
+    @Test func durationSurvivesARelaunchUnrounded() {
+        let file = tempFile()
+        var timed = entry()
+        timed.startedAt = Date(timeIntervalSince1970: 1_000.9)
+        timed.finishedAt = Date(timeIntervalSince1970: 1_001.1)
+        SyncHistory(fileURL: file).record(timed)
+
+        let reopened = SyncHistory(fileURL: file).entries.first
+
+        #expect(abs((reopened?.duration ?? 0) - 0.2) < 0.001)
+    }
+
     @Test func clearEmptiesTheSavedFile() {
         let file = tempFile()
         let history = SyncHistory(fileURL: file)
@@ -120,6 +132,32 @@ struct SyncHistoryTests {
         _ = await viewModel.sync(generation: 1)
 
         #expect(viewModel.history.entries.isEmpty)
+    }
+
+    @Test func cancelledSyncIsRecordedOnce() async {
+        let hk = ScriptedHealthKit()
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        let viewModel = makeViewModel(healthKit: hk)
+
+        let task = Task { await viewModel.sync(generation: 0) }
+        task.cancel()
+        let summary = await task.value
+
+        #expect(summary == nil)
+        #expect(viewModel.isExporting == false)
+        #expect(viewModel.statusMessage == "Export cancelled.")
+        #expect(viewModel.history.entries.map(\.outcome) == [.cancelled])
+    }
+
+    @Test func authorizationCancelledIsRecordedAsCancelled() async {
+        let hk = ScriptedHealthKit()
+        hk.authorizationError = CancellationError()
+        let viewModel = makeViewModel(healthKit: hk)
+
+        _ = await viewModel.sync(generation: 0)
+
+        #expect(viewModel.statusMessage == "Export cancelled.")
+        #expect(viewModel.history.entries.map(\.outcome) == [.cancelled])
     }
 
     @Test func outcomeFollowsTheSummary() {

@@ -15,7 +15,9 @@ import OSLog
 import UIKit
 import UniformTypeIdentifiers
 
-struct DiagnosticsReport {
+// nonisolated so the log can be read off the main actor; the app target
+// defaults everything else to MainActor.
+nonisolated struct DiagnosticsReport {
     struct AppInfo {
         var version: String
         var build: String
@@ -109,20 +111,24 @@ struct DiagnosticsReport {
 
     // Fuente's log lines from this launch. iOS only lets an app read its own
     // process's log, so lines from before the app was last opened are gone.
-    static func currentProcessLogs() -> [LogLine] {
+    // Reads newest first and stops at `limit`, so a long launch's log isn't
+    // all loaded just to keep the end of it.
+    static func currentProcessLogs(limit: Int = logLimit) -> [LogLine] {
         guard let store = try? OSLogStore(scope: .currentProcessIdentifier) else { return [] }
         let subsystem = Bundle.main.bundleIdentifier ?? "com.fuente"
         let predicate = NSPredicate(format: "subsystem == %@", subsystem)
-        guard let entries = try? store.getEntries(matching: predicate) else { return [] }
-        return entries.compactMap { entry in
-            guard let entry = entry as? OSLogEntryLog else { return nil }
-            return LogLine(
+        guard let entries = try? store.getEntries(with: .reverse, matching: predicate) else { return [] }
+        var newestFirst: [LogLine] = []
+        for case let entry as OSLogEntryLog in entries {
+            newestFirst.append(LogLine(
                 date: entry.date,
                 level: levelName(entry.level),
                 category: entry.category,
                 message: entry.composedMessage
-            )
+            ))
+            if newestFirst.count >= limit { break }
         }
+        return newestFirst.reversed()
     }
 
     private static func levelName(_ level: OSLogEntryLog.Level) -> String {

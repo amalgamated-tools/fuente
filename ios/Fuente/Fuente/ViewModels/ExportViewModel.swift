@@ -296,6 +296,9 @@ final class ExportViewModel: ObservableObject {
             try await healthKit.requestAuthorization()
         } catch {
             guard exportGeneration == generation else { return nil }
+            if error is CancellationError || Task.isCancelled {
+                return cancelIfOwned(generation: generation, startedAt: startedAt, destination: destination)
+            }
             self.isExporting = false
             self.statusMessage = "Export aborted — authorization failed: \(error.localizedDescription)"
             Self.logger.error("Authorization failed before export: \(error.localizedDescription, privacy: .public)")
@@ -318,7 +321,10 @@ final class ExportViewModel: ObservableObject {
             self.statusMessage = Self.progressMessage(for: progress)
         }
 
-        guard exportGeneration == generation else { return nil }
+        guard exportGeneration == generation else {
+            Self.logger.notice("Sync superseded by a newer sync: \(summary.recordsSent) sent")
+            return nil
+        }
         if summary.cancelled {
             return cancelIfOwned(
                 generation: generation, startedAt: startedAt, destination: destination, summary: summary
@@ -459,6 +465,7 @@ final class ExportViewModel: ObservableObject {
         self.isExporting = false
         self.exportProgress = 0.0
         self.statusMessage = "Export cancelled."
+        Self.logger.notice("Sync cancelled: \(summary.recordsSent) sent, \(summary.deletionsSent) deleted")
         history.record(Self.historyEntry(
             for: summary, startedAt: startedAt, destination: destination, message: statusMessage
         ))

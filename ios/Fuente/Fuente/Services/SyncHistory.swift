@@ -11,7 +11,7 @@ import Combine
 import Foundation
 import OSLog
 
-struct SyncHistoryEntry: Codable, Equatable, Identifiable {
+nonisolated struct SyncHistoryEntry: Codable, Equatable, Identifiable {
     enum Outcome: String, Codable {
         case completed
         // Finished, but some types failed. They're retried next sync.
@@ -99,13 +99,14 @@ final class SyncHistory: ObservableObject {
 
     private static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        // Milliseconds, so durations survive a relaunch unrounded.
+        encoder.dateEncodingStrategy = .millisecondsSince1970
         return encoder
     }()
 
     private static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = .millisecondsSince1970
         return decoder
     }()
 }

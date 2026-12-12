@@ -78,10 +78,12 @@ struct SettingsView: View {
             .fileImporter(isPresented: $showingFolderPicker, allowedContentTypes: [.folder]) { result in
                 pickFolder(result)
             }
-            .onAppear {
-                serverURL = settings.serverURLString
-                kind = destination.kind
-            }
+        }
+        // On the stack rather than the form: the form reappears when coming
+        // back from Sync History, which would discard unsaved edits.
+        .onAppear {
+            serverURL = settings.serverURLString
+            kind = destination.kind
         }
     }
 
@@ -103,7 +105,7 @@ struct SettingsView: View {
                 SyncHistoryView(history: history)
             }
             ShareLink(
-                item: DiagnosticsFile(build: diagnostics),
+                item: DiagnosticsFile(build: { [diagnostics] in await diagnostics() }),
                 preview: SharePreview("Fuente diagnostics")
             ) {
                 Label("Share Diagnostics", systemImage: "square.and.arrow.up")
