@@ -33,10 +33,16 @@ protocol SyncDestination {
     // Same as deliver(_:), and calls onRetry before each resend, so the UI
     // can say why progress has stopped.
     func deliver(_ batch: SyncBatch, onRetry: @escaping (RetryNotice) -> Void) async throws
+    // Whether the engine should tune the batch size to how fast deliveries
+    // go. Worth it for a server, where each upload has a fixed round-trip
+    // cost; a folder write has none, so folders keep the default size.
+    var adaptsBatchSize: Bool { get }
 }
 
 extension SyncDestination {
     func prepare() throws {}
+
+    var adaptsBatchSize: Bool { false }
 
     // Destinations that never retry ignore onRetry.
     func deliver(_ batch: SyncBatch, onRetry: @escaping (RetryNotice) -> Void) async throws {
@@ -80,6 +86,8 @@ struct ServerDestination: SyncDestination {
     // first full sync was back within about ten seconds.
     var retryDelays: [Duration] = [.seconds(2), .seconds(4), .seconds(8), .seconds(16), .seconds(30)]
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+
+    var adaptsBatchSize: Bool { true }
 
     func prepare() throws {
         try client.validateConfig()

@@ -952,3 +952,152 @@ struct SyncEngineProfileTests {
         #expect(hk.limitsRequested == [SyncEngine.workoutRouteBatchSize, SyncEngine.defaultBatchSize])
     }
 }
+
+// MARK: - Adaptive batch size
+
+struct BatchSizerTests {
+    @Test func growsAfterFastFullBatchesUpToTheMaximum() {
+        var sizer = BatchSizer(start: 2_000)
+        sizer.record(elapsed: .milliseconds(500), retried: false, full: true)
+        #expect(sizer.size == 3_000)
+        for _ in 0..<20 { sizer.record(elapsed: .milliseconds(500), retried: false, full: true) }
+        #expect(sizer.size == BatchSizer.maximum)
+    }
+
+    @Test func halvesAfterSlowOrRetriedBatchesDownToTheMinimum() {
+        var sizer = BatchSizer(start: 8_000)
+        sizer.record(elapsed: .seconds(5), retried: false, full: true)
+        #expect(sizer.size == 4_000)
+        sizer.record(elapsed: .milliseconds(100), retried: true, full: true)
+        #expect(sizer.size == 2_000)
+        for _ in 0..<10 { sizer.record(elapsed: .seconds(9), retried: false, full: true) }
+        #expect(sizer.size == BatchSizer.minimum)
+    }
+
+    @Test func keepsSizeForMiddlingOrShortBatches() {
+        var sizer = BatchSizer(start: 2_000)
+        sizer.record(elapsed: .seconds(3), retried: false, full: true)
+        #expect(sizer.size == 2_000)
+        // A short, fast batch ends its type; it doesn't grow the size.
+        sizer.record(elapsed: .milliseconds(100), retried: false, full: false)
+        #expect(sizer.size == 2_000)
+        // A short batch that was slow still shrinks it.
+        sizer.record(elapsed: .seconds(6), retried: false, full: false)
+        #expect(sizer.size == 1_000)
+    }
+
+    @Test func aStartOutsideTheBoundsWidensThem() {
+        var small = BatchSizer(start: 2)
+        small.record(elapsed: .seconds(9), retried: false, full: true)
+        #expect(small.size == 2)
+        var large = BatchSizer(start: 20_000)
+        large.record(elapsed: .milliseconds(1), retried: false, full: true)
+        #expect(large.size == 20_000)
+    }
+}
+
+@MainActor
+struct AdaptiveBatchSizeTests {
+    // A manual clock: each delivery takes whatever `durations` says next.
+    final class TimedDestination: SyncDestination {
+        var adaptsBatchSize = true
+        var durations: [Duration] = []
+        var retriedBatches: Set<Int> = []
+        private(set) var batches: [SyncBatch] = []
+        var time = ContinuousClock.now
+
+        func deliver(_ batch: SyncBatch) async throws {
+            try await deliver(batch, onRetry: { _ in })
+        }
+
+        func deliver(_ batch: SyncBatch, onRetry: @escaping (RetryNotice) -> Void) async throws {
+            let index = batches.count
+            if retriedBatches.contains(index) {
+                onRetry(RetryNotice(attempt: 1, maxAttempts: 5, delay: .seconds(2)))
+            }
+            time = time.advanced(by: index < durations.count ? durations[index] : .milliseconds(100))
+            batches.append(batch)
+        }
+    }
+
+    func engine(_ hk: ScriptedHealthKit, _ destination: TimedDestination) -> SyncEngine {
+        SyncEngine(
+            healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination,
+            batchSize: 2_000, now: { destination.time }
+        )
+    }
+
+    @Test func fastDeliveriesGrowTheNextBatches() async {
+        let hk = ScriptedHealthKit()
+        hk.append((0..<9_000).map { _ in .add(heartRateSample()) }, to: heartRateType)
+        let destination = TimedDestination()
+
+        let summary = await engine(hk, destination).sync(types: [heartRateType])
+
+        #expect(hk.limitsRequested == [2_000, 3_000, 4_000, 5_000])
+        #expect(destination.batches.filter { $0.typeIdentifier == heartRateType.identifier }.map(\.records.count) == [2_000, 3_000, 4_000])
+        #expect(summary.recordsSent == 9_000)
+    }
+
+    @Test func slowAndRetriedDeliveriesShrinkTheNextBatches() async {
+        let hk = ScriptedHealthKit()
+        hk.append((0..<4_000).map { _ in .add(heartRateSample()) }, to: heartRateType)
+        let destination = TimedDestination()
+        destination.durations = [.seconds(6)]
+        destination.retriedBatches = [1]
+
+        _ = await engine(hk, destination).sync(types: [heartRateType])
+
+        #expect(Array(hk.limitsRequested.prefix(3)) == [2_000, 1_000, 500])
+    }
+
+    @Test func theSizeCarriesOverToTheNextType() async {
+        let hk = ScriptedHealthKit()
+        hk.append((0..<2_000).map { _ in .add(heartRateSample()) }, to: heartRateType)
+        hk.append([.add(stepSample())], to: stepCountType)
+        let destination = TimedDestination()
+
+        _ = await engine(hk, destination).sync(types: [heartRateType, stepCountType])
+
+        // 2,000 then the empty end-of-type query at 3,000, then steps at 3,000.
+        #expect(hk.limitsRequested == [2_000, 3_000, 3_000])
+    }
+
+    @Test func destinationsThatDontAdaptKeepTheDefaultSize() async {
+        let hk = ScriptedHealthKit()
+        hk.append((0..<5_000).map { _ in .add(heartRateSample()) }, to: heartRateType)
+        let destination = TimedDestination()
+        destination.adaptsBatchSize = false
+
+        _ = await engine(hk, destination).sync(types: [heartRateType])
+
+        #expect(hk.limitsRequested == [2_000, 2_000, 2_000])
+    }
+
+    // A full batch of slow ECG or route deliveries would halve the size if it
+    // fed the sizer. Deletions stand in for samples, which tests can't build
+    // for these types; they're delivered the same way.
+    @Test(arguments: [
+        HKObjectType.electrocardiogramType() as HKSampleType,
+        HKSeriesType.workoutRoute() as HKSampleType,
+    ])
+    func fixedSizeTypesDontMoveTheSizer(fixedType: HKSampleType) async {
+        let hk = ScriptedHealthKit()
+        hk.typesToRead.insert(fixedType)
+        let fixedSize = SyncEngine.batchSize(for: fixedType, default: .max)
+        hk.append((0..<fixedSize).map { _ in .delete(UUID()) }, to: fixedType)
+        hk.append((0..<2_000).map { _ in .add(heartRateSample()) }, to: heartRateType)
+        let destination = TimedDestination()
+        destination.durations = [.seconds(6)]
+
+        _ = await engine(hk, destination).sync(types: [fixedType, heartRateType])
+
+        #expect(destination.batches.first?.deletedUUIDs.count == fixedSize)
+        #expect(hk.limitsRequested == [fixedSize, fixedSize, 2_000, 3_000])
+    }
+
+    @Test func onlyTheServerAdaptsByDefault() {
+        #expect(ServerDestination(client: ServerDestinationTests.CapturingClient()).adaptsBatchSize)
+        #expect(!RecordingDestination().adaptsBatchSize)
+    }
+}
