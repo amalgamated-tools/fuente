@@ -269,11 +269,20 @@ struct ExportViewModelTests {
             currentType: HKQuantityTypeIdentifier.stepCount.rawValue,
             recordsSent: 4000, deletionsSent: 0
         )
-        #expect(ExportViewModel.progressMessage(for: progress) == "Syncing StepCount… 4000 sent")
+        let sent = ExportViewModel.count(4000)
+        #expect(ExportViewModel.progressMessage(for: progress) == "Syncing StepCount… \(sent) sent")
 
         progress.retry = RetryNotice(attempt: 3, maxAttempts: 5, delay: .seconds(8))
         #expect(ExportViewModel.progressMessage(for: progress)
-            == "Syncing StepCount… 4000 sent\nServer not responding. Trying again in 8 s (attempt 3 of 5)…")
+            == "Syncing StepCount… \(sent) sent\nServer not responding. Trying again in 8 s (attempt 3 of 5)…")
+    }
+
+    @Test func countsUseThePhonesNumberFormat() {
+        #expect(ExportViewModel.count(5_987_269, locale: Locale(identifier: "en_US")) == "5,987,269")
+        #expect(ExportViewModel.count(5_987_269, locale: Locale(identifier: "de_DE")) == "5.987.269")
+        #expect(ExportViewModel.count(12, locale: Locale(identifier: "en_US")) == "12")
+        #expect(ExportViewModel.message(for: SyncSummary(recordsSent: 5_987_269, deletionsSent: 1_500))
+            == "✅ Synced \(ExportViewModel.count(5_987_269)) new, \(ExportViewModel.count(1_500)) deleted.")
     }
 
     @Test func messageMentionsRecoveredOutages() {
