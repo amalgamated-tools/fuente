@@ -16,15 +16,19 @@ as the database owner, choosing your own password:
 CREATE ROLE fuente_grafana LOGIN PASSWORD 'choose-a-password';
 GRANT CONNECT ON DATABASE fuente TO fuente_grafana;  -- your database's name
 GRANT USAGE ON SCHEMA public TO fuente_grafana;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO fuente_grafana;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO fuente_grafana;
+GRANT SELECT ON TABLE public.health_records TO fuente_grafana;
 ALTER ROLE fuente_grafana SET default_transaction_read_only = on;
 ALTER ROLE fuente_grafana SET statement_timeout = '60s';
 ```
 
-The `DEFAULT PRIVILEGES` line covers tables added by future server updates.
-The last two stop the login from writing even if a grant is added by mistake,
-and stop a runaway query from loading the database for long.
+The dashboards only read `health_records`, so that's the only table the login
+can see. Having no write grants is what keeps it read-only; the read-only
+default is a backstop against mistakes, not a security boundary, because a
+session can turn it off. The statement timeout stops a runaway query from
+loading the database for long.
+
+Anyone who can use the data source in Grafana can query that table, so only
+give access to people you'd show your health data to.
 
 ## 2a. Use your own Grafana
 

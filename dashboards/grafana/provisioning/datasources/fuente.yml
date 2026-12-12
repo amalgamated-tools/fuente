@@ -14,4 +14,6 @@ datasources:
       postgresVersion: 1500
       timescaledb: false
     secureJsonData:
-      password: ${FUENTE_DB_PASSWORD}
+      # Unbraced on purpose: Grafana expands ${...} twice, which would
+      # mangle a password containing "$".
+      password: $FUENTE_DB_PASSWORD

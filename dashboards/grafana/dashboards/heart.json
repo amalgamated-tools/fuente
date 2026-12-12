@@ -105,7 +105,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "time_series",
-          "rawSql": "SELECT start_date AS time,\n       value AS \"Daily\",\n       avg(value) OVER (ORDER BY start_date RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW) AS \"30-day average\"\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierRestingHeartRate' AND $__timeFilter(start_date)\nORDER BY 1"
+          "rawSql": "-- Reads 30 extra days before the visible range, so the first points'\n-- averages cover a full 30 days whatever range is shown.\nSELECT * FROM (\n  SELECT start_date AS time,\n         value AS \"Daily\",\n         avg(value) OVER (ORDER BY start_date RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW) AS \"30-day average\"\n  FROM health_records\n  WHERE type = 'HKQuantityTypeIdentifierRestingHeartRate'\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n) t\nWHERE $__timeFilter(time)\nORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -201,7 +201,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "time_series",
-          "rawSql": "SELECT start_date AS time,\n       value AS \"Reading\",\n       avg(value) OVER (ORDER BY start_date RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW) AS \"30-day average\"\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierHeartRateVariabilitySDNN' AND $__timeFilter(start_date)\nORDER BY 1"
+          "rawSql": "-- Reads 30 extra days before the visible range, so the first points'\n-- averages cover a full 30 days whatever range is shown.\nSELECT * FROM (\n  SELECT start_date AS time,\n         value AS \"Reading\",\n         avg(value) OVER (ORDER BY start_date RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW) AS \"30-day average\"\n  FROM health_records\n  WHERE type = 'HKQuantityTypeIdentifierHeartRateVariabilitySDNN'\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n) t\nWHERE $__timeFilter(time)\nORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -297,7 +297,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "time_series",
-          "rawSql": "SELECT start_date AS time,\n       value AS \"Daily\",\n       avg(value) OVER (ORDER BY start_date RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW) AS \"30-day average\"\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierWalkingHeartRateAverage' AND $__timeFilter(start_date)\nORDER BY 1"
+          "rawSql": "-- Reads 30 extra days before the visible range, so the first points'\n-- averages cover a full 30 days whatever range is shown.\nSELECT * FROM (\n  SELECT start_date AS time,\n         value AS \"Daily\",\n         avg(value) OVER (ORDER BY start_date RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW) AS \"30-day average\"\n  FROM health_records\n  WHERE type = 'HKQuantityTypeIdentifierWalkingHeartRateAverage'\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n) t\nWHERE $__timeFilter(time)\nORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -449,7 +449,7 @@
     {
       "type": "timeseries",
       "title": "Daily heart rate",
-      "description": "Readings are first averaged per minute, so chest straps that record every second don't outweigh the Watch. Then each day's lowest, median and highest minute is shown. Days are in UTC.",
+      "description": "Readings are averaged per minute for each source, then the sources are averaged, so chest straps that record every second don't outweigh the Watch. Then each day's lowest, median and highest minute is shown. Days are in UTC.",
       "targets": [
         {
           "refId": "A",
@@ -460,7 +460,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "time_series",
-          "rawSql": "WITH minutes AS (\n  SELECT date_trunc('minute', start_date) AS minute, avg(value) AS bpm\n  FROM health_records\n  WHERE type = 'HKQuantityTypeIdentifierHeartRate' AND $__timeFilter(start_date)\n  GROUP BY 1\n)\nSELECT date_trunc('day', minute) AS time,\n       min(bpm) AS \"Lowest\",\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY bpm) AS \"Median\",\n       max(bpm) AS \"Highest\"\nFROM minutes\nGROUP BY 1\nORDER BY 1"
+          "rawSql": "-- Average each source's readings per minute, then average the sources,\n-- so a chest strap recording every second counts the same as the Watch.\nWITH per_source AS (\n  SELECT date_trunc('minute', start_date) AS minute, avg(value) AS bpm\n  FROM health_records\n  WHERE type = 'HKQuantityTypeIdentifierHeartRate' AND $__timeFilter(start_date)\n  GROUP BY 1, source_revision_id\n), minutes AS (\n  SELECT minute, avg(bpm) AS bpm\n  FROM per_source\n  GROUP BY 1\n)\nSELECT date_trunc('day', minute, 'UTC') AS time,\n       min(bpm) AS \"Lowest\",\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY bpm) AS \"Median\",\n       max(bpm) AS \"Highest\"\nFROM minutes\nGROUP BY 1\nORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -630,7 +630,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "time_series",
-          "rawSql": "SELECT date_trunc('month', h.start_date) AS time,\n       CASE h.detail->'electrocardiogram'->>'classification'\n    WHEN 'sinusRhythm' THEN 'Sinus rhythm'\n    WHEN 'atrialFibrillation' THEN 'AFib'\n    WHEN 'inconclusiveHighHeartRate' THEN 'Inconclusive: high heart rate'\n    WHEN 'inconclusiveLowHeartRate' THEN 'Inconclusive: low heart rate'\n    WHEN 'inconclusivePoorReading' THEN 'Inconclusive: poor reading'\n    WHEN 'inconclusiveOther' THEN 'Inconclusive'\n    ELSE 'Unclassified' END AS metric,\n       count(*) AS value\nFROM health_records h\nWHERE h.type = 'HKDataTypeIdentifierElectrocardiogram' AND $__timeFilter(h.start_date)\nGROUP BY 1, 2\nORDER BY 1"
+          "rawSql": "SELECT date_trunc('month', h.start_date, 'UTC') AS time,\n       CASE h.detail->'electrocardiogram'->>'classification'\n    WHEN 'sinusRhythm' THEN 'Sinus rhythm'\n    WHEN 'atrialFibrillation' THEN 'AFib'\n    WHEN 'inconclusiveHighHeartRate' THEN 'Inconclusive: high heart rate'\n    WHEN 'inconclusiveLowHeartRate' THEN 'Inconclusive: low heart rate'\n    WHEN 'inconclusivePoorReading' THEN 'Inconclusive: poor reading'\n    WHEN 'inconclusiveOther' THEN 'Inconclusive'\n    ELSE 'Unclassified' END AS metric,\n       count(*) AS value\nFROM health_records h\nWHERE h.type = 'HKDataTypeIdentifierElectrocardiogram' AND $__timeFilter(h.start_date)\nGROUP BY 1, 2\nORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -762,7 +762,7 @@
           "links": [
             {
               "title": "Show this ECG",
-              "url": "/d/fuente-heart/heart?var-ecg=${__data.fields.uuid}&${datasource:queryparam}&${__url_time_range}"
+              "url": "/d/${__dashboard.uid}?var-ecg=${__data.fields.uuid}&${datasource:queryparam}&${__url_time_range}"
             }
           ]
         },
