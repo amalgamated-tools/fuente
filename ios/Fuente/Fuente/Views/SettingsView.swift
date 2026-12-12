@@ -20,6 +20,8 @@ struct SettingsChange {
 struct SettingsView: View {
     @ObservedObject var settings: ServerSettings
     @ObservedObject var destination: DestinationSettings
+    let history: SyncHistory
+    let diagnostics: @Sendable () async -> String
     let onSave: (SettingsChange) throws -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -55,6 +57,8 @@ struct SettingsView: View {
 
                 medicationsSection
 
+                troubleshootingSection
+
                 if let errorMessage {
                     Section {
                         Text(errorMessage).foregroundColor(.red)
@@ -74,10 +78,12 @@ struct SettingsView: View {
             .fileImporter(isPresented: $showingFolderPicker, allowedContentTypes: [.folder]) { result in
                 pickFolder(result)
             }
-            .onAppear {
-                serverURL = settings.serverURLString
-                kind = destination.kind
-            }
+        }
+        // On the stack rather than the form: the form reappears when coming
+        // back from Sync History, which would discard unsaved edits.
+        .onAppear {
+            serverURL = settings.serverURLString
+            kind = destination.kind
         }
     }
 
@@ -90,6 +96,24 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
         } header: {
             Text("Medications")
+        }
+    }
+
+    private var troubleshootingSection: some View {
+        Section {
+            NavigationLink("Sync History") {
+                SyncHistoryView(history: history)
+            }
+            ShareLink(
+                item: DiagnosticsFile(build: { [diagnostics] in await diagnostics() }),
+                preview: SharePreview("Fuente diagnostics")
+            ) {
+                Label("Share Diagnostics", systemImage: "square.and.arrow.up")
+            }
+        } header: {
+            Text("Troubleshooting")
+        } footer: {
+            Text("Diagnostics are a text file with your recent syncs and this session's log. They don't include your health data or API token, and go only where you choose to share them.")
         }
     }
 

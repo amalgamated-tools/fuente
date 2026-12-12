@@ -53,7 +53,7 @@ final class FileAnchorStore: AnchorStore {
         } catch {
             // An unreadable anchor means a full re-sync of this type, which is
             // safe because receivers dedupe on sample UUID.
-            Self.logger.error("Discarding unreadable anchor for \(typeIdentifier, privacy: .public): \(error.localizedDescription)")
+            Self.logger.error("Discarding unreadable anchor for \(typeIdentifier, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return nil
         }
     }

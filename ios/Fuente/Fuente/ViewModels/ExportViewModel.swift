@@ -27,6 +27,7 @@ final class ExportViewModel: ObservableObject {
     let engine: SyncEngine
     let settings: ServerSettings
     let destinationSettings: DestinationSettings
+    let history: SyncHistory
 
     // Holds the in-flight sync so it can be cancelled from the UI.
     private var exportTask: Task<Void, Never>?
@@ -52,6 +53,7 @@ final class ExportViewModel: ObservableObject {
             ),
             settings: settings,
             destinationSettings: destinationSettings,
+            history: SyncHistory(),
             isDeviceLocked: { !UIApplication.shared.isProtectedDataAvailable },
             pingServer: { try await ExportClient(config: { try settings.config() }).ping() }
         )
@@ -63,6 +65,7 @@ final class ExportViewModel: ObservableObject {
         destination: any SyncDestination,
         settings: ServerSettings? = nil,
         destinationSettings: DestinationSettings? = nil,
+        history: SyncHistory? = nil,
         batchSize: Int = SyncEngine.defaultBatchSize,
         isDeviceLocked: @escaping () -> Bool = { false },
         pingServer: @escaping () async throws -> Void = {}
@@ -72,6 +75,8 @@ final class ExportViewModel: ObservableObject {
         self.anchors = anchors
         self.settings = settings ?? ServerSettings()
         self.destinationSettings = destinationSettings ?? DestinationSettings()
+        // In memory unless given one, so tests don't touch the real file.
+        self.history = history ?? SyncHistory(fileURL: nil)
         self.engine = SyncEngine(
             healthKit: healthKit,
             anchors: anchors,
@@ -258,7 +263,7 @@ final class ExportViewModel: ObservableObject {
             try anchors.reset()
             self.statusMessage = "Next sync will re-export everything."
         } catch {
-            Self.logger.error("Failed to reset anchors: \(error.localizedDescription)")
+            Self.logger.error("Failed to reset anchors: \(error.localizedDescription, privacy: .public)")
             self.statusMessage = "❌ Couldn't reset sync state: \(error.localizedDescription)"
         }
     }
@@ -266,6 +271,8 @@ final class ExportViewModel: ObservableObject {
     // Returns nil if a newer sync superseded this one before it finished.
     func sync(generation: UInt64) async -> SyncSummary? {
         guard exportGeneration == generation else { return nil }
+        let startedAt = Date()
+        let destination = destinationSettings.kind.rawValue
 
         // Catch a missing server address once, rather than as the same
         // failure repeated for every type.
@@ -273,6 +280,7 @@ final class ExportViewModel: ObservableObject {
             try engine.destination.prepare()
         } catch {
             self.statusMessage = "❌ \(error.localizedDescription)"
+            recordDidNotStart(startedAt: startedAt, destination: destination, reason: error.localizedDescription)
             return nil
         }
 
@@ -288,16 +296,21 @@ final class ExportViewModel: ObservableObject {
             try await healthKit.requestAuthorization()
         } catch {
             guard exportGeneration == generation else { return nil }
+            if error is CancellationError || Task.isCancelled {
+                return cancelIfOwned(generation: generation, startedAt: startedAt, destination: destination)
+            }
             self.isExporting = false
             self.statusMessage = "Export aborted — authorization failed: \(error.localizedDescription)"
-            Self.logger.error("Authorization failed before export: \(error.localizedDescription)")
+            Self.logger.error("Authorization failed before export: \(error.localizedDescription, privacy: .public)")
+            recordDidNotStart(startedAt: startedAt, destination: destination, reason: error.localizedDescription)
             return nil
         }
         guard exportGeneration == generation, !Task.isCancelled else {
-            return cancelIfOwned(generation: generation)
+            return cancelIfOwned(generation: generation, startedAt: startedAt, destination: destination)
         }
 
         let types = healthKit.typesToSync
+        Self.logger.notice("Sync started: \(types.count) types to \(destination, privacy: .public)")
         let summary = await engine.sync(types: types) { [weak self] progress in
             // A cancelled sync keeps retrying its in-flight upload; don't let
             // that overwrite "Export cancelled."
@@ -308,15 +321,64 @@ final class ExportViewModel: ObservableObject {
             self.statusMessage = Self.progressMessage(for: progress)
         }
 
-        guard exportGeneration == generation else { return nil }
+        guard exportGeneration == generation else {
+            Self.logger.notice("Sync superseded by a newer sync: \(summary.recordsSent) sent")
+            return nil
+        }
         if summary.cancelled {
-            return cancelIfOwned(generation: generation)
+            return cancelIfOwned(
+                generation: generation, startedAt: startedAt, destination: destination, summary: summary
+            )
         }
 
         self.isExporting = false
         self.exportProgress = 1.0
         self.statusMessage = Self.message(for: summary)
+        Self.logger.notice(
+            "Sync ended: \(summary.recordsSent) sent, \(summary.deletionsSent) deleted, \(summary.failedTypes.count) types failed, \(summary.recoveredOutages) outages recovered, paused for lock: \(summary.pausedForLock), paused for server: \(summary.pausedForUnavailable)"
+        )
+        history.record(Self.historyEntry(
+            for: summary, startedAt: startedAt, destination: destination, message: statusMessage
+        ))
         return summary
+    }
+
+    static func historyEntry(
+        for summary: SyncSummary,
+        startedAt: Date,
+        finishedAt: Date = Date(),
+        destination: String,
+        message: String
+    ) -> SyncHistoryEntry {
+        let outcome: SyncHistoryEntry.Outcome =
+            if summary.cancelled { .cancelled }
+            else if summary.pausedForLock { .pausedForLock }
+            else if summary.pausedForUnavailable { .pausedForUnavailable }
+            else if !summary.failedTypes.isEmpty { .completedWithFailures }
+            else { .completed }
+        return SyncHistoryEntry(
+            startedAt: startedAt,
+            finishedAt: finishedAt,
+            destination: destination,
+            outcome: outcome,
+            recordsSent: summary.recordsSent,
+            deletionsSent: summary.deletionsSent,
+            recoveredOutages: summary.recoveredOutages,
+            failedTypes: summary.failedTypes.map(friendlyName),
+            failureReasons: summary.failureReasons,
+            message: message
+        )
+    }
+
+    private func recordDidNotStart(startedAt: Date, destination: String, reason: String) {
+        history.record(SyncHistoryEntry(
+            startedAt: startedAt,
+            finishedAt: Date(),
+            destination: destination,
+            outcome: .didNotStart,
+            failureReasons: [reason],
+            message: statusMessage
+        ))
     }
 
     static func progressMessage(for progress: SyncProgress) -> String {
@@ -393,11 +455,28 @@ final class ExportViewModel: ObservableObject {
         return FolderExportWriter.typeName(for: identifier)
     }
 
-    private func cancelIfOwned(generation: UInt64) -> SyncSummary? {
+    private func cancelIfOwned(
+        generation: UInt64,
+        startedAt: Date,
+        destination: String,
+        summary: SyncSummary = SyncSummary(cancelled: true)
+    ) -> SyncSummary? {
         guard exportGeneration == generation else { return nil }
         self.isExporting = false
         self.exportProgress = 0.0
         self.statusMessage = "Export cancelled."
+        Self.logger.notice("Sync cancelled: \(summary.recordsSent) sent, \(summary.deletionsSent) deleted")
+        history.record(Self.historyEntry(
+            for: summary, startedAt: startedAt, destination: destination, message: statusMessage
+        ))
         return nil
+    }
+
+    // The text behind Settings → Share Diagnostics.
+    func diagnosticsText() async -> String {
+        let app = DiagnosticsReport.AppInfo.current(destination: destinationSettings.kind)
+        let entries = history.entries
+        let logs = await Task.detached { DiagnosticsReport.currentProcessLogs() }.value
+        return DiagnosticsReport.text(app: app, history: entries, logs: logs)
     }
 }

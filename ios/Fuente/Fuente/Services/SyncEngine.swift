@@ -177,12 +177,12 @@ final class SyncEngine {
                     return summary
                 }
                 if error is DestinationUnavailableError {
-                    Self.logger.error("Destination unavailable during sync of \(type.identifier, privacy: .public); pausing: \(error.localizedDescription)")
+                    Self.logger.error("Destination unavailable during sync of \(type.identifier, privacy: .public); pausing: \(error.localizedDescription, privacy: .public)")
                     summary.pausedForUnavailable = true
                     summary.failureReasons = [Self.reason(for: error)]
                     return summary
                 }
-                Self.logger.error("Sync failed for \(type.identifier, privacy: .public): \(error.localizedDescription)")
+                Self.logger.error("Sync failed for \(type.identifier, privacy: .public): \(error.localizedDescription, privacy: .public)")
                 summary.failedTypes.append(type.identifier)
                 let reason = Self.reason(for: error)
                 if !summary.failureReasons.contains(reason) {
@@ -218,7 +218,7 @@ final class SyncEngine {
                 summary.pausedForUnavailable = true
                 summary.failureReasons = [Self.reason(for: error)]
             } else {
-                Self.logger.error("Profile sync failed: \(error.localizedDescription)")
+                Self.logger.error("Profile sync failed: \(error.localizedDescription, privacy: .public)")
                 summary.failedTypes.append(HealthRecordDetail.profileType)
                 let reason = Self.reason(for: error)
                 if !summary.failureReasons.contains(reason) {
