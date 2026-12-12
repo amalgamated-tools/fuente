@@ -20,6 +20,8 @@ struct SettingsChange {
 struct SettingsView: View {
     @ObservedObject var settings: ServerSettings
     @ObservedObject var destination: DestinationSettings
+    let history: SyncHistory
+    let diagnostics: @Sendable () async -> String
     let onSave: (SettingsChange) throws -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -54,6 +56,8 @@ struct SettingsView: View {
                 }
 
                 medicationsSection
+
+                troubleshootingSection
 
                 if let errorMessage {
                     Section {
@@ -90,6 +94,24 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
         } header: {
             Text("Medications")
+        }
+    }
+
+    private var troubleshootingSection: some View {
+        Section {
+            NavigationLink("Sync History") {
+                SyncHistoryView(history: history)
+            }
+            ShareLink(
+                item: DiagnosticsFile(build: diagnostics),
+                preview: SharePreview("Fuente diagnostics")
+            ) {
+                Label("Share Diagnostics", systemImage: "square.and.arrow.up")
+            }
+        } header: {
+            Text("Troubleshooting")
+        } footer: {
+            Text("Diagnostics are a text file with your recent syncs and this session's log. They don't include your health data or API token, and go only where you choose to share them.")
         }
     }
 

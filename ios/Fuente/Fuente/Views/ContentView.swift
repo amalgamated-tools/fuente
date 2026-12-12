@@ -136,7 +136,12 @@ struct ContentView: View {
                 pendingSetup = link
             }
         }) {
-            SettingsView(settings: viewModel.settings, destination: viewModel.destinationSettings) { change in
+            SettingsView(
+                settings: viewModel.settings,
+                destination: viewModel.destinationSettings,
+                history: viewModel.history,
+                diagnostics: { [viewModel] in await viewModel.diagnosticsText() }
+            ) { change in
                 try viewModel.saveSettings(
                     kind: change.kind,
                     folderBookmark: change.folderBookmark,
