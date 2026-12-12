@@ -67,9 +67,10 @@ to keep one, export the dashboard's JSON over its file in `grafana/dashboards/`.
 - **A night is named by the morning it ends.** Sleep that starts between noon
   one day and noon the next counts toward the next day, in the time zone it was
   recorded in. Bedtimes and wake times are local times, not UTC.
-- **Sleep comes from the Watch where it can.** The Watch's stages are used
-  whenever it recorded the night. Older nights fall back to time in bed from
-  the iPhone or the Clock app, shown in grey.
+- **Sleep stages come first.** Asleep and stage records from every app are
+  merged, so a second sleep app's records add to the Watch's rather than
+  replacing them. Nights with no asleep record, usually older ones, fall back
+  to time in bed from the iPhone or the Clock app, shown in grey.
 - **AFib burden of 2% means "2% or less".** Apple reports every week at or
   below 2% as 2%.
 - **ECGs** are drawn from the voltages the app sends, in three 10-second
