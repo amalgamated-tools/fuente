@@ -6,6 +6,7 @@ They need Grafana 11 or later with the built-in PostgreSQL data source.
 | Dashboard | What it shows |
 | --- | --- |
 | `heart.json` | Resting, walking and variability trends; cardio fitness; daily heart rate; AFib burden; heart alerts; every ECG, with a waveform viewer |
+| `sleep.json` | Sleep stages and time asleep each night; bedtime and wake time; breathing rate, blood oxygen and breathing disturbances while asleep; wrist temperature; sleeping heart rate; sleep apnea notifications |
 
 ## 1. Create a read-only database login
 
@@ -35,9 +36,9 @@ give access to people you'd show your health data to.
 1. **Add a data source:** Connections → Data sources → Add → PostgreSQL. Use
    the database's host, port, name, the `fuente_grafana` login, and TLS mode
    `require` for a hosted database such as Render's.
-2. **Import the dashboard:** Dashboards → New → Import and upload
-   `grafana/dashboards/heart.json`.
-3. **Pick the data source** in the **Data source** menu at the top of the
+2. **Import the dashboards:** Dashboards → New → Import and upload each file in
+   `grafana/dashboards/`.
+3. **Pick the data source** in the **Data source** menu at the top of each
    dashboard, then save. It starts on your default data source, so you can
    skip this if that's the Fuente one.
 
@@ -54,15 +55,21 @@ docker compose up -d
 Open <http://localhost:3000>. The heart dashboard is the home page. This
 Grafana has no login and only listens on this computer, so don't expose port
 3000 to a network. Edits made in the browser are kept until you restart it;
-to keep one, export the dashboard's JSON over `grafana/dashboards/heart.json`.
+to keep one, export the dashboard's JSON over its file in `grafana/dashboards/`.
 
 ## Notes on the data
 
-- **Times are UTC.** The dashboard shows UTC, and daily figures use UTC days,
-  so both agree. Change it with the time zone setting in the time picker.
+- **Times are UTC.** The dashboards show UTC, and the heart dashboard's daily
+  figures use UTC days, so both agree. Change it with the time zone setting in the time picker.
 - **Chest straps don't outweigh the Watch.** Some heart rate sources record
   every second. Daily heart rate averages each minute first, so each source
   counts once per minute.
+- **A night is named by the morning it ends.** Sleep that starts between noon
+  one day and noon the next counts toward the next day, in the time zone it was
+  recorded in. Bedtimes and wake times are local times, not UTC.
+- **Sleep comes from the Watch where it can.** The Watch's stages are used
+  whenever it recorded the night. Older nights fall back to time in bed from
+  the iPhone or the Clock app, shown in grey.
 - **AFib burden of 2% means "2% or less".** Apple reports every week at or
   below 2% as 2%.
 - **ECGs** are drawn from the voltages the app sends, in three 10-second
