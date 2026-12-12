@@ -381,8 +381,13 @@ final class ExportViewModel: ObservableObject {
         ))
     }
 
+    // A count in the phone's number format, so 5987269 reads 5,987,269.
+    static func count(_ value: Int, locale: Locale = .current) -> String {
+        value.formatted(.number.locale(locale))
+    }
+
     static func progressMessage(for progress: SyncProgress) -> String {
-        let syncing = "Syncing \(friendlyName(progress.currentType))… \(progress.recordsSent) sent"
+        let syncing = "Syncing \(friendlyName(progress.currentType))… \(count(progress.recordsSent)) sent"
         guard let retry = progress.retry else { return syncing }
         return syncing + "\nServer not responding. Trying again in \(retry.delay.components.seconds) s "
             + "(attempt \(retry.attempt) of \(retry.maxAttempts))…"
@@ -406,9 +411,9 @@ final class ExportViewModel: ObservableObject {
         if summary.recordsSent == 0 && summary.deletionsSent == 0 {
             counts = "no new changes"
         } else {
-            counts = "\(summary.recordsSent) new"
+            counts = "\(count(summary.recordsSent)) new"
             if summary.deletionsSent > 0 {
-                counts += ", \(summary.deletionsSent) deleted"
+                counts += ", \(count(summary.deletionsSent)) deleted"
             }
         }
 

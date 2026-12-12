@@ -269,11 +269,20 @@ struct ExportViewModelTests {
             currentType: HKQuantityTypeIdentifier.stepCount.rawValue,
             recordsSent: 4000, deletionsSent: 0
         )
-        #expect(ExportViewModel.progressMessage(for: progress) == "Syncing StepCount… 4000 sent")
+        let sent = ExportViewModel.count(4000)
+        #expect(ExportViewModel.progressMessage(for: progress) == "Syncing StepCount… \(sent) sent")
 
         progress.retry = RetryNotice(attempt: 3, maxAttempts: 5, delay: .seconds(8))
         #expect(ExportViewModel.progressMessage(for: progress)
-            == "Syncing StepCount… 4000 sent\nServer not responding. Trying again in 8 s (attempt 3 of 5)…")
+            == "Syncing StepCount… \(sent) sent\nServer not responding. Trying again in 8 s (attempt 3 of 5)…")
+    }
+
+    @Test func countsUseThePhonesNumberFormat() {
+        #expect(ExportViewModel.count(5_987_269, locale: Locale(identifier: "en_US")) == "5,987,269")
+        #expect(ExportViewModel.count(5_987_269, locale: Locale(identifier: "de_DE")) == "5.987.269")
+        #expect(ExportViewModel.count(12, locale: Locale(identifier: "en_US")) == "12")
+        #expect(ExportViewModel.message(for: SyncSummary(recordsSent: 5_987_269, deletionsSent: 1_500))
+            == "✅ Synced \(ExportViewModel.count(5_987_269)) new, \(ExportViewModel.count(1_500)) deleted.")
     }
 
     @Test func messageMentionsRecoveredOutages() {
@@ -394,8 +403,11 @@ final class SlowDestination: SyncDestination {
     }
 }
 
+// Returns as soon as the condition holds; the timeout only matters when a
+// test is failing. It's generous because the main-actor tests share one
+// thread, and on a slow CI runner they have taken ~20 s together.
 @MainActor
-func waitUntil(timeout: Duration = .seconds(5), _ condition: () -> Bool) async throws {
+func waitUntil(timeout: Duration = .seconds(60), _ condition: () -> Bool) async throws {
     let deadline = ContinuousClock.now + timeout
     while !condition() {
         guard ContinuousClock.now < deadline else {

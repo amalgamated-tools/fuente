@@ -38,9 +38,14 @@ struct SyncHistoryRow: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            Text(Self.detail(for: entry))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            // One Text per line: a single Text with embedded line breaks
+            // was wrapping its later lines at about half the row's width.
+            ForEach(Self.detailLines(for: entry), id: \.self) { line in
+                Text(line)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(entry.failureReasons, id: \.self) { reason in
                 Text(reason)
                     .font(.footnote)
@@ -61,19 +66,24 @@ struct SyncHistoryRow: View {
         }
     }
 
-    static func detail(for entry: SyncHistoryEntry) -> String {
+    // Like "15m 50s", in the phone's language.
+    static func duration(_ seconds: TimeInterval) -> String {
+        Duration.seconds(seconds.rounded()).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow))
+    }
+
+    static func detailLines(for entry: SyncHistoryEntry) -> [String] {
         let destination = entry.destination == DestinationKind.folder.rawValue ? "folder" : "server"
-        var parts = ["\(entry.recordsSent) sent"]
-        if entry.deletionsSent > 0 { parts.append("\(entry.deletionsSent) deleted") }
+        var parts = ["\(ExportViewModel.count(entry.recordsSent)) sent"]
+        if entry.deletionsSent > 0 { parts.append("\(ExportViewModel.count(entry.deletionsSent)) deleted") }
         parts.append("to \(destination)")
-        parts.append(Duration.seconds(entry.duration.rounded()).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow)))
-        var detail = parts.joined(separator: " · ")
+        parts.append(duration(entry.duration))
+        var lines = [parts.joined(separator: " · ")]
         if entry.recoveredOutages > 0 {
-            detail += "\nServer dropped out \(entry.recoveredOutages) time\(entry.recoveredOutages == 1 ? "" : "s"), recovered."
+            lines.append("Server dropped out \(entry.recoveredOutages) time\(entry.recoveredOutages == 1 ? "" : "s"), recovered.")
         }
         if !entry.failedTypes.isEmpty {
-            detail += "\nFailed: \(entry.failedTypes.joined(separator: ", "))"
+            lines.append("Failed: \(entry.failedTypes.joined(separator: ", "))")
         }
-        return detail
+        return lines
     }
 }
