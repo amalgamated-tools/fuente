@@ -243,7 +243,7 @@ struct SyncHistoryTests {
         #expect(SyncHistoryRow.detailLines(for: row) == [
             "\(ExportViewModel.count(5_987_269)) sent · \(ExportViewModel.count(1_500)) deleted · to server · "
                 + SyncHistoryRow.duration(90),
-            "Server dropped out 3 times, recovered.",
+            "Recovered from 3 server dropouts.",
             "Failed: HeartRate",
         ])
     }
