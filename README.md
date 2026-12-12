@@ -16,7 +16,7 @@ The Fuente app collects nothing about you. The optional server sends a one-time 
 3. Tap the gear icon, set **Sync To** to **Folder**, tap **Choose Folder…**, pick a folder (iCloud Drive works well), then tap **Save**.
 4. Tap **Sync to Folder**. Keep the app open and the screen on for the first sync. With years of data it can take a few minutes.
 
-Sync again whenever you like. Only new and deleted samples are copied.
+Sync again whenever you like. Only new and deleted samples are copied. After the first sync, Fuente also syncs in the background; see [Syncing in the background](#syncing-in-the-background).
 
 To export everything again from scratch, tap **Re-export Everything on Next Sync**.
 
@@ -42,6 +42,15 @@ To host it on Render instead of your own machine, see [On Render](#on-render).
 4. In Fuente, tap **Grant Health Permissions**, then **Sync to Fuente Server**.
 
 The QR code contains your token, so don't share it or keep screenshots of it. See [Running the server](#running-the-server) for PostgreSQL, HTTPS and all the settings.
+
+## Syncing in the background
+
+Once the first sync has finished in the app, Fuente keeps the export up to date without being opened, to a folder or a server:
+
+- **When Health gets new data.** iOS wakes Fuente to send it, at most about once an hour. iOS decides exactly when.
+- **On a schedule, with Shortcuts.** Fuente adds a **Sync Fuente** action. In the Shortcuts app, create a personal automation, such as every day at 8:00 or when the iPhone starts charging, that runs **Sync Fuente** and is set to run immediately.
+
+Health data can't be read while the iPhone is locked, so a background sync only runs while it's unlocked or shortly after. One that starts while it's locked does nothing and leaves no error; the next one catches up. The first sync, and any sync after **Re-export Everything on Next Sync** or a change of destination, has to run in the app.
 
 ## What gets exported
 
@@ -225,6 +234,7 @@ Key files are in `ios/Fuente/Fuente/Services/`:
 - `HealthRecordMapper.swift` and `HealthRecordDetail.swift`: HealthKit to protobuf
 - `SyncDestination.swift` and `FolderDestination.swift`: the server and folder destinations
 - `AnchorStore.swift`: saved query anchors
+- `BackgroundDelivery.swift`: syncing when Health gets new data. The Shortcuts action is in `Intents/SyncFuenteIntent.swift`.
 
 ### Prerequisites
 
