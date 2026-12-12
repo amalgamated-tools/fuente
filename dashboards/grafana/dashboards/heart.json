@@ -1,0 +1,1065 @@
+{
+  "uid": "fuente-heart",
+  "title": "Heart",
+  "tags": [
+    "fuente"
+  ],
+  "timezone": "utc",
+  "editable": true,
+  "graphTooltip": 1,
+  "schemaVersion": 41,
+  "version": 1,
+  "time": {
+    "from": "now-5y",
+    "to": "now"
+  },
+  "refresh": "",
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${datasource}"
+        },
+        "enable": true,
+        "iconColor": "#ff9830",
+        "name": "Heart alerts",
+        "target": {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT start_date AS time,\n       CASE type\n         WHEN 'HKCategoryTypeIdentifierIrregularHeartRhythmEvent' THEN 'Irregular rhythm alert'\n         WHEN 'HKCategoryTypeIdentifierHypertensionEvent' THEN 'Hypertension alert'\n         WHEN 'HKCategoryTypeIdentifierHighHeartRateEvent' THEN 'High heart rate alert'\n         WHEN 'HKCategoryTypeIdentifierLowHeartRateEvent' THEN 'Low heart rate alert'\n       END AS text\nFROM health_records\nWHERE type IN ('HKCategoryTypeIdentifierIrregularHeartRhythmEvent', 'HKCategoryTypeIdentifierHypertensionEvent',\n               'HKCategoryTypeIdentifierHighHeartRateEvent', 'HKCategoryTypeIdentifierLowHeartRateEvent')\n  AND $__timeFilter(start_date)"
+        }
+      }
+    ]
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "grafana-postgresql-datasource",
+        "refresh": 1,
+        "hide": 0
+      },
+      {
+        "name": "ecg",
+        "label": "ECG",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${datasource}"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "includeAll": false,
+        "multi": false,
+        "query": "SELECT h.uuid AS __value,\n       to_char(h.start_date AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC · ' || CASE h.detail->'electrocardiogram'->>'classification'\n    WHEN 'sinusRhythm' THEN 'Sinus rhythm'\n    WHEN 'atrialFibrillation' THEN 'AFib'\n    WHEN 'inconclusiveHighHeartRate' THEN 'Inconclusive: high heart rate'\n    WHEN 'inconclusiveLowHeartRate' THEN 'Inconclusive: low heart rate'\n    WHEN 'inconclusivePoorReading' THEN 'Inconclusive: poor reading'\n    WHEN 'inconclusiveOther' THEN 'Inconclusive'\n    ELSE 'Unclassified' END AS __text\nFROM health_records h\nWHERE h.type = 'HKDataTypeIdentifierElectrocardiogram'\nORDER BY h.start_date DESC",
+        "definition": "ECGs, newest first"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Trends",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Resting heart rate",
+      "description": "Apple Watch's daily resting heart rate, with a 30-day average.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT start_date AS time,\n       value AS \"Daily\",\n       avg(value) OVER (ORDER BY start_date RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW) AS \"30-day average\"\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierRestingHeartRate' AND $__timeFilter(start_date)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bpm",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Daily"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 3
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8ab8ff"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "30-day average"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#1f60c4"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Heart rate variability (SDNN)",
+      "description": "Readings the Watch takes several times a day, with a 30-day average. Higher is generally better; single readings vary a lot.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT start_date AS time,\n       value AS \"Reading\",\n       avg(value) OVER (ORDER BY start_date RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW) AS \"30-day average\"\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierHeartRateVariabilitySDNN' AND $__timeFilter(start_date)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reading"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 3
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8ab8ff"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "30-day average"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#1f60c4"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Walking heart rate average",
+      "description": "Average heart rate while walking, each day, with a 30-day average.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT start_date AS time,\n       value AS \"Daily\",\n       avg(value) OVER (ORDER BY start_date RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW) AS \"30-day average\"\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierWalkingHeartRateAverage' AND $__timeFilter(start_date)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bpm",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Daily"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 3
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8ab8ff"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "30-day average"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#1f60c4"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Cardio fitness (VO2 max)",
+      "description": "Estimated VO2 max, recorded after outdoor walks, runs and hikes.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT start_date AS time, value AS \"VO2 max\"\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierVO2Max' AND $__timeFilter(start_date)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "spanNulls": false,
+            "pointSize": 6
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 12,
+        "y": 10,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "id": 6,
+      "type": "row",
+      "title": "Heart rate",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Daily heart rate",
+      "description": "Readings are first averaged per minute, so chest straps that record every second don't outweigh the Watch. Then each day's lowest, median and highest minute is shown. Days are in UTC.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "WITH minutes AS (\n  SELECT date_trunc('minute', start_date) AS minute, avg(value) AS bpm\n  FROM health_records\n  WHERE type = 'HKQuantityTypeIdentifierHeartRate' AND $__timeFilter(start_date)\n  GROUP BY 1\n)\nSELECT date_trunc('day', minute) AS time,\n       min(bpm) AS \"Lowest\",\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY bpm) AS \"Median\",\n       max(bpm) AS \"Highest\"\nFROM minutes\nGROUP BY 1\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bpm",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Lowest"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73bf69"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Median"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#1f60c4"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Highest"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#f2495c"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 24,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "AFib",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "AFib burden",
+      "description": "Weekly share of time in AFib from AFib History. Apple reports anything at or below 2% as 2%.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT start_date AS time, value * 100 AS \"AFib burden\"\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierAtrialFibrillationBurden' AND $__timeFilter(start_date)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 80,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#ff9830"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 9,
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "ECG results by month",
+      "description": "How many ECGs you recorded each month, by the Watch's result.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT date_trunc('month', h.start_date) AS time,\n       CASE h.detail->'electrocardiogram'->>'classification'\n    WHEN 'sinusRhythm' THEN 'Sinus rhythm'\n    WHEN 'atrialFibrillation' THEN 'AFib'\n    WHEN 'inconclusiveHighHeartRate' THEN 'Inconclusive: high heart rate'\n    WHEN 'inconclusiveLowHeartRate' THEN 'Inconclusive: low heart rate'\n    WHEN 'inconclusivePoorReading' THEN 'Inconclusive: poor reading'\n    WHEN 'inconclusiveOther' THEN 'Inconclusive'\n    ELSE 'Unclassified' END AS metric,\n       count(*) AS value\nFROM health_records h\nWHERE h.type = 'HKDataTypeIdentifierElectrocardiogram' AND $__timeFilter(h.start_date)\nGROUP BY 1, 2\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 80,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "AFib"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#ff9830"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Sinus rhythm"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73bf69"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 10,
+      "gridPos": {
+        "x": 12,
+        "y": 31,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "table",
+      "title": "Heart alerts",
+      "description": "Irregular rhythm, hypertension, and high or low heart rate notifications. They're also marked on the charts.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT start_date AS \"Time\",\n       CASE type\n         WHEN 'HKCategoryTypeIdentifierIrregularHeartRhythmEvent' THEN 'Irregular rhythm'\n         WHEN 'HKCategoryTypeIdentifierHypertensionEvent' THEN 'Hypertension'\n         WHEN 'HKCategoryTypeIdentifierHighHeartRateEvent' THEN 'High heart rate'\n         WHEN 'HKCategoryTypeIdentifierLowHeartRateEvent' THEN 'Low heart rate'\n       END AS \"Alert\"\nFROM health_records\nWHERE type IN ('HKCategoryTypeIdentifierIrregularHeartRhythmEvent', 'HKCategoryTypeIdentifierHypertensionEvent',\n               'HKCategoryTypeIdentifierHighHeartRateEvent', 'HKCategoryTypeIdentifierLowHeartRateEvent')\n  AND $__timeFilter(start_date)\nORDER BY 1 DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 11,
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 8,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "table",
+      "title": "ECGs",
+      "description": "Click a row to show that ECG below.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT h.start_date AS \"Time\",\n       CASE h.detail->'electrocardiogram'->>'classification'\n    WHEN 'sinusRhythm' THEN 'Sinus rhythm'\n    WHEN 'atrialFibrillation' THEN 'AFib'\n    WHEN 'inconclusiveHighHeartRate' THEN 'Inconclusive: high heart rate'\n    WHEN 'inconclusiveLowHeartRate' THEN 'Inconclusive: low heart rate'\n    WHEN 'inconclusivePoorReading' THEN 'Inconclusive: poor reading'\n    WHEN 'inconclusiveOther' THEN 'Inconclusive'\n    ELSE 'Unclassified' END AS \"Result\",\n       round((h.detail->'electrocardiogram'->>'averageHeartRateBpm')::numeric) AS \"Average heart rate\",\n       CASE h.detail->'electrocardiogram'->>'symptomsStatus' WHEN 'present' THEN 'Yes' WHEN 'none' THEN 'No' ELSE '' END AS \"Symptoms\",\n       h.uuid\nFROM health_records h\nWHERE h.type = 'HKDataTypeIdentifierElectrocardiogram' AND $__timeFilter(h.start_date)\nORDER BY 1 DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "links": [
+            {
+              "title": "Show this ECG",
+              "url": "/d/fuente-heart/heart?var-ecg=${__data.fields.uuid}&${datasource:queryparam}&${__url_time_range}"
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "uuid"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Average heart rate"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bpm"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 12,
+      "gridPos": {
+        "x": 8,
+        "y": 40,
+        "w": 16,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "id": 13,
+      "type": "row",
+      "title": "ECG",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "trend",
+      "title": "${ecg:text} · 0–10 s",
+      "description": "Lead I voltages as recorded by the Watch. Pick an ECG from the list above or the menu at the top.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "-- MATERIALIZED unpacks the stored ECG once; without it Postgres\n-- re-reads it for every point and a strip takes seconds, not ~0.1 s.\nWITH ecg AS MATERIALIZED (\n  SELECT (detail->'electrocardiogram'->>'samplingFrequencyHz')::float8 AS hz,\n         detail->'electrocardiogram'->'voltagesMicrovolts' AS volts\n  FROM health_records\n  WHERE uuid = '${ecg}'\n)\nSELECT (o.i - 1) / ecg.hz AS \"Seconds\",\n       o.v::float8 AS \"µV\"\nFROM ecg\nCROSS JOIN LATERAL jsonb_array_elements_text(ecg.volts) WITH ORDINALITY AS o(v, i)\nWHERE (o.i - 1) >= 0 * ecg.hz\n  AND (o.i - 1) < 10 * ecg.hz\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#f2495c"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "axisLabel": "µV",
+            "axisGridShow": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Seconds"
+            },
+            "properties": [
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 10
+              },
+              {
+                "id": "custom.axisLabel",
+                "value": "Seconds"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "Seconds",
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "id": 14,
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "trend",
+      "title": "10–20 s",
+      "description": "Lead I voltages as recorded by the Watch. Pick an ECG from the list above or the menu at the top.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "-- MATERIALIZED unpacks the stored ECG once; without it Postgres\n-- re-reads it for every point and a strip takes seconds, not ~0.1 s.\nWITH ecg AS MATERIALIZED (\n  SELECT (detail->'electrocardiogram'->>'samplingFrequencyHz')::float8 AS hz,\n         detail->'electrocardiogram'->'voltagesMicrovolts' AS volts\n  FROM health_records\n  WHERE uuid = '${ecg}'\n)\nSELECT (o.i - 1) / ecg.hz AS \"Seconds\",\n       o.v::float8 AS \"µV\"\nFROM ecg\nCROSS JOIN LATERAL jsonb_array_elements_text(ecg.volts) WITH ORDINALITY AS o(v, i)\nWHERE (o.i - 1) >= 10 * ecg.hz\n  AND (o.i - 1) < 20 * ecg.hz\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#f2495c"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "axisLabel": "µV",
+            "axisGridShow": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Seconds"
+            },
+            "properties": [
+              {
+                "id": "min",
+                "value": 10
+              },
+              {
+                "id": "max",
+                "value": 20
+              },
+              {
+                "id": "custom.axisLabel",
+                "value": "Seconds"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "Seconds",
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "id": 15,
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "trend",
+      "title": "20–30 s",
+      "description": "Lead I voltages as recorded by the Watch. Pick an ECG from the list above or the menu at the top.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "-- MATERIALIZED unpacks the stored ECG once; without it Postgres\n-- re-reads it for every point and a strip takes seconds, not ~0.1 s.\nWITH ecg AS MATERIALIZED (\n  SELECT (detail->'electrocardiogram'->>'samplingFrequencyHz')::float8 AS hz,\n         detail->'electrocardiogram'->'voltagesMicrovolts' AS volts\n  FROM health_records\n  WHERE uuid = '${ecg}'\n)\nSELECT (o.i - 1) / ecg.hz AS \"Seconds\",\n       o.v::float8 AS \"µV\"\nFROM ecg\nCROSS JOIN LATERAL jsonb_array_elements_text(ecg.volts) WITH ORDINALITY AS o(v, i)\nWHERE (o.i - 1) >= 20 * ecg.hz\n  AND (o.i - 1) < 30 * ecg.hz\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#f2495c"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "axisLabel": "µV",
+            "axisGridShow": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Seconds"
+            },
+            "properties": [
+              {
+                "id": "min",
+                "value": 20
+              },
+              {
+                "id": "max",
+                "value": 30
+              },
+              {
+                "id": "custom.axisLabel",
+                "value": "Seconds"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "Seconds",
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "id": 16,
+      "gridPos": {
+        "x": 0,
+        "y": 65,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    }
+  ]
+}
