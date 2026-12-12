@@ -49,6 +49,15 @@ struct BackgroundDeliveryTests {
         var waits = 0
         var active = false
         var cancelled = false
+        // Answers for successive "is the app on screen?" checks. Once used
+        // up, `active` answers instead.
+        var activeAnswers: [Bool] = []
+        var activeChecks = 0
+
+        func isActive() -> Bool {
+            activeChecks += 1
+            return activeAnswers.isEmpty ? active : activeAnswers.removeFirst()
+        }
     }
 
     private let bloodPressure = HKCorrelationType.correlationType(forIdentifier: .bloodPressure)!
@@ -71,7 +80,7 @@ struct BackgroundDeliveryTests {
                 return result(counter.syncs)
             },
             waitForIdle: { counter.waits += 1 },
-            isAppActive: { counter.active },
+            isAppActive: { counter.isActive() },
             settle: settle,
             deadline: deadline
         )
@@ -150,16 +159,19 @@ struct BackgroundDeliveryTests {
     @Test func skipsTheSyncIfTheAppOpensWhileChangesSettle() async {
         let observer = FakeObserver()
         let counter = Counter()
-        // Long enough that the app opens before the window ends.
-        let delivery = makeDelivery(observer, counter: counter, settle: .milliseconds(500))
+        // In the background when the change arrives, on screen by the time
+        // the changes have settled. No timing involved, so slow CI can't
+        // let the sync start first.
+        counter.activeAnswers = [false, true]
+        let delivery = makeDelivery(observer, counter: counter)
         delivery.start(ready: Just(false))
 
         let report = observer.reportChange()
         await settle()
-        counter.active = true
         await delivery.waitForSync()
         await settle()
 
+        #expect(counter.activeChecks == 2)
         #expect(counter.syncs == 0)
         #expect(report.done)
     }
