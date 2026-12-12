@@ -486,7 +486,7 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
+            "showPoints": "auto",
             "spanNulls": false
           },
           "decimals": 1
