@@ -1,0 +1,1407 @@
+{
+  "uid": "fuente-body",
+  "title": "Body and vitals",
+  "tags": [
+    "fuente"
+  ],
+  "timezone": "utc",
+  "editable": true,
+  "graphTooltip": 1,
+  "schemaVersion": 41,
+  "version": 1,
+  "time": {
+    "from": "now-1y",
+    "to": "now"
+  },
+  "refresh": "",
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${datasource}"
+        },
+        "enable": true,
+        "iconColor": "#f2495c",
+        "name": "Hypertension notifications",
+        "filter": {
+          "exclude": false,
+          "ids": [
+            14
+          ]
+        },
+        "target": {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "-- Shades the 30 days the notification was based on.\nSELECT start_date AS time, end_date AS timeend, 'Hypertension notification' AS text\nFROM health_records\nWHERE type = 'HKCategoryTypeIdentifierHypertensionEvent'\n  AND start_date <= $__timeTo()::timestamptz AND end_date >= $__timeFrom()::timestamptz"
+        }
+      }
+    ]
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "grafana-postgresql-datasource",
+        "refresh": 1,
+        "hide": 0
+      },
+      {
+        "name": "mass",
+        "label": "Weight",
+        "type": "custom",
+        "query": "kg : 1,lb : 2.20462262185",
+        "current": {
+          "text": "kg",
+          "value": "1"
+        },
+        "options": [
+          {
+            "text": "kg",
+            "value": "1",
+            "selected": true
+          },
+          {
+            "text": "lb",
+            "value": "2.20462262185",
+            "selected": false
+          }
+        ],
+        "includeAll": false,
+        "multi": false,
+        "hide": 0
+      },
+      {
+        "name": "glucose",
+        "label": "Glucose",
+        "type": "custom",
+        "query": "mg/dL : 1,mmol/L : 0.0555068",
+        "current": {
+          "text": "mg/dL",
+          "value": "1"
+        },
+        "options": [
+          {
+            "text": "mg/dL",
+            "value": "1",
+            "selected": true
+          },
+          {
+            "text": "mmol/L",
+            "value": "0.0555068",
+            "selected": false
+          }
+        ],
+        "includeAll": false,
+        "multi": false,
+        "hide": 0
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "row",
+      "title": "Overview",
+      "collapsed": false,
+      "panels": [],
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Weight (${mass:text})",
+      "description": "The latest weight in the selected range.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT value * ${mass} AS value\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierBodyMass' AND $__timeFilter(start_date)\nORDER BY start_date DESC\nLIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#8ab8ff"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Weight change (${mass:text})",
+      "description": "The latest weight in the selected range minus the first.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT (array_agg(value ORDER BY start_date DESC))[1] * ${mass}\n     - (array_agg(value ORDER BY start_date))[1] * ${mass} AS value\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierBodyMass' AND $__timeFilter(start_date)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#8ab8ff"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "BMI",
+      "description": "The latest body mass index in the selected range.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT value AS value\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierBodyMassIndex' AND $__timeFilter(start_date)\nORDER BY start_date DESC\nLIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#b877d9"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Body fat",
+      "description": "The latest body fat percentage in the selected range.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT value AS value\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierBodyFatPercentage' AND $__timeFilter(start_date)\nORDER BY start_date DESC\nLIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#ff9830"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Average blood pressure",
+      "description": "Average systolic over diastolic, in mmHg, across the readings in the selected range.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH bp AS (\n  -- A cuff saves systolic and diastolic as two samples with the same time.\n  SELECT start_date AS time,\n         avg(value) FILTER (WHERE type = 'HKQuantityTypeIdentifierBloodPressureSystolic') AS systolic,\n         avg(value) FILTER (WHERE type = 'HKQuantityTypeIdentifierBloodPressureDiastolic') AS diastolic\n  FROM health_records\n  WHERE type IN ('HKQuantityTypeIdentifierBloodPressureSystolic', 'HKQuantityTypeIdentifierBloodPressureDiastolic')\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n  GROUP BY start_date, source_revision_id\n)\nSELECT round(avg(systolic)) || '/' || round(avg(diastolic)) AS value\nFROM bp\nWHERE $__timeFilter(time) AND systolic IS NOT NULL AND diastolic IS NOT NULL\nHAVING count(*) > 0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#f2495c"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^value$/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Blood glucose (${glucose:text})",
+      "description": "Average blood glucose across the readings in the selected range.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT avg(value) * ${glucose} AS value\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierBloodGlucose' AND $__timeFilter(start_date)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#73bf69"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "row",
+      "title": "Body",
+      "collapsed": false,
+      "panels": [],
+      "id": 8,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Weight (${mass:text})",
+      "description": "Every weight reading, with a 30-day average. Pick kilograms or pounds in the **Weight** menu.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "-- Reads 30 extra days before the visible range, so the first points'\n-- averages cover a full 30 days whatever range is shown.\nSELECT * FROM (\n  SELECT start_date AS time,\n         value * ${mass} AS \"Reading\",\n         avg(value * ${mass}) OVER (ORDER BY start_date RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW) AS \"30-day average\"\n  FROM health_records\n  WHERE type = 'HKQuantityTypeIdentifierBodyMass'\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n) t\nWHERE $__timeFilter(time)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reading"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 3
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8ab8ff"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "30-day average"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#1f60c4"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 9,
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Body mass index",
+      "description": "Every BMI reading, with a 30-day average. The dashed lines mark 18.5, 25 and 30.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "-- Reads 30 extra days before the visible range, so the first points'\n-- averages cover a full 30 days whatever range is shown.\nSELECT * FROM (\n  SELECT start_date AS time,\n         value AS \"Reading\",\n         avg(value) OVER (ORDER BY start_date RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW) AS \"30-day average\"\n  FROM health_records\n  WHERE type = 'HKQuantityTypeIdentifierBodyMassIndex'\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n) t\nWHERE $__timeFilter(time)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#73bf69",
+                "value": 18.5
+              },
+              {
+                "color": "#ff9830",
+                "value": 25
+              },
+              {
+                "color": "#f2495c",
+                "value": 30
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reading"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 3
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#ca95e5"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "30-day average"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8f3bb8"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 10,
+      "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Body fat",
+      "description": "Every body fat reading, with a 30-day average.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "-- Reads 30 extra days before the visible range, so the first points'\n-- averages cover a full 30 days whatever range is shown.\nSELECT * FROM (\n  SELECT start_date AS time,\n         value AS \"Reading\",\n         avg(value) OVER (ORDER BY start_date RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW) AS \"30-day average\"\n  FROM health_records\n  WHERE type = 'HKQuantityTypeIdentifierBodyFatPercentage'\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n) t\nWHERE $__timeFilter(time)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reading"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 3
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#ffb357"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "30-day average"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#fa6400"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 11,
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Lean body mass (${mass:text})",
+      "description": "Every lean body mass reading, with a 30-day average.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "-- Reads 30 extra days before the visible range, so the first points'\n-- averages cover a full 30 days whatever range is shown.\nSELECT * FROM (\n  SELECT start_date AS time,\n         value * ${mass} AS \"Reading\",\n         avg(value * ${mass}) OVER (ORDER BY start_date RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW) AS \"30-day average\"\n  FROM health_records\n  WHERE type = 'HKQuantityTypeIdentifierLeanBodyMass'\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n) t\nWHERE $__timeFilter(time)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reading"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 3
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#96d98d"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "30-day average"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#37872d"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 12,
+      "gridPos": {
+        "x": 12,
+        "y": 15,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "row",
+      "title": "Blood pressure",
+      "collapsed": false,
+      "panels": [],
+      "id": 13,
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Blood pressure",
+      "description": "Every reading, with 30-day averages. The dashed lines mark 80 and 130 mmHg, where stage 1 hypertension starts. Shaded spans are the 30 days a hypertension notification was based on.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "-- Reads 30 extra days before the visible range, so the first points'\n-- averages cover a full 30 days whatever range is shown.\nWITH bp AS (\n  -- A cuff saves systolic and diastolic as two samples with the same time.\n  SELECT start_date AS time,\n         avg(value) FILTER (WHERE type = 'HKQuantityTypeIdentifierBloodPressureSystolic') AS systolic,\n         avg(value) FILTER (WHERE type = 'HKQuantityTypeIdentifierBloodPressureDiastolic') AS diastolic\n  FROM health_records\n  WHERE type IN ('HKQuantityTypeIdentifierBloodPressureSystolic', 'HKQuantityTypeIdentifierBloodPressureDiastolic')\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n  GROUP BY start_date, source_revision_id\n)\nSELECT * FROM (\n  SELECT time,\n         systolic AS \"Systolic\",\n         diastolic AS \"Diastolic\",\n         avg(systolic) OVER w AS \"Systolic 30-day average\",\n         avg(diastolic) OVER w AS \"Diastolic 30-day average\"\n  FROM bp\n  WINDOW w AS (ORDER BY time RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW)\n) t\nWHERE $__timeFilter(time)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "mmHg",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#ff9830",
+                "value": 80
+              },
+              {
+                "color": "#f2495c",
+                "value": 130
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Systolic"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 3
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#ff7383"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Diastolic"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 3
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8ab8ff"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Systolic 30-day average"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#c4162a"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Diastolic 30-day average"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#1f60c4"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 14,
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 16,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "table",
+      "title": "Blood pressure readings",
+      "description": "Every reading in the selected range, newest first, in the 2017 ACC/AHA categories: normal, elevated, stage 1 or 2 hypertension, or hypertensive crisis. The higher category of the two numbers decides.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH bp AS (\n  -- A cuff saves systolic and diastolic as two samples with the same time.\n  SELECT start_date AS time,\n         avg(value) FILTER (WHERE type = 'HKQuantityTypeIdentifierBloodPressureSystolic') AS systolic,\n         avg(value) FILTER (WHERE type = 'HKQuantityTypeIdentifierBloodPressureDiastolic') AS diastolic\n  FROM health_records\n  WHERE type IN ('HKQuantityTypeIdentifierBloodPressureSystolic', 'HKQuantityTypeIdentifierBloodPressureDiastolic')\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n  GROUP BY start_date, source_revision_id\n)\nSELECT time AS \"Time\",\n       round(systolic) AS \"Systolic\",\n       round(diastolic) AS \"Diastolic\",\n       CASE\n           WHEN systolic > 180 OR diastolic > 120 THEN 'Crisis'\n           WHEN systolic >= 140 OR diastolic >= 90 THEN 'Stage 2'\n           WHEN systolic >= 130 OR diastolic >= 80 THEN 'Stage 1'\n           WHEN systolic >= 120 THEN 'Elevated'\n           ELSE 'Normal'\n         END AS \"Category\"\nFROM bp\nWHERE $__timeFilter(time) AND systolic IS NOT NULL AND diastolic IS NOT NULL\nORDER BY 1 DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Category"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Normal": {
+                        "color": "#73bf69",
+                        "index": 0
+                      },
+                      "Elevated": {
+                        "color": "#fade2a",
+                        "index": 1
+                      },
+                      "Stage 1": {
+                        "color": "#ff9830",
+                        "index": 2
+                      },
+                      "Stage 2": {
+                        "color": "#f2495c",
+                        "index": 3
+                      },
+                      "Crisis": {
+                        "color": "#c4162a",
+                        "index": 4
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 15,
+      "gridPos": {
+        "x": 16,
+        "y": 25,
+        "w": 8,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "row",
+      "title": "Blood glucose",
+      "collapsed": false,
+      "panels": [],
+      "id": 16,
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Blood glucose (${glucose:text})",
+      "description": "Readings averaged by hour, so a continuous monitor's readings stay readable, with a 30-day average. Readings marked before or after a meal are coloured apart. Pick mg/dL or mmol/L in the **Glucose** menu.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT date_trunc('hour', start_date) AS time, CASE metadata->>'HKBloodGlucoseMealTime'\n           WHEN '1' THEN 'Before a meal'\n           WHEN '2' THEN 'After a meal'\n           ELSE 'Reading'\n         END AS metric,\n       avg(value * ${glucose}) AS value\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierBloodGlucose' AND $__timeFilter(start_date)\nGROUP BY 1, 2\nORDER BY 1"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "-- Reads 30 extra days before the visible range, so the first points'\n-- averages cover a full 30 days whatever range is shown.\nWITH daily AS (\n  -- Each day's average first, so a continuous monitor's many readings don't\n  -- outweigh a day of finger pricks.\n  SELECT date_trunc('day', start_date) AS day, avg(value * ${glucose}) AS value\n  FROM health_records\n  WHERE type = 'HKQuantityTypeIdentifierBloodGlucose'\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n  GROUP BY 1\n)\nSELECT * FROM (\n  SELECT day AS time,\n         avg(value) OVER (ORDER BY day RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW)\n           AS \"30-day average\"\n  FROM daily\n) t\nWHERE $__timeFilter(time)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reading"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 3
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e8e"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Before a meal"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 3
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8ab8ff"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "After a meal"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 3
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#ffb357"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "30-day average"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73bf69"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              },
+              {
+                "id": "custom.spanNulls",
+                "value": true
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 17,
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 16,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Time in range",
+      "description": "Share of readings in the selected range between 70 and 180 mg/dL (3.9–10 mmol/L), the usual target for a continuous glucose monitor. Each day counts equally.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH d AS (\n  SELECT avg(CASE WHEN value BETWEEN 70 AND 180 THEN 1.0 ELSE 0.0 END) AS share\n  FROM health_records\n  WHERE type = 'HKQuantityTypeIdentifierBloodGlucose' AND $__timeFilter(start_date)\n  GROUP BY date_trunc('day', start_date)\n)\nSELECT avg(share) AS value FROM d"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#73bf69"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "id": 18,
+      "gridPos": {
+        "x": 16,
+        "y": 36,
+        "w": 8,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Readings",
+      "description": "Blood glucose readings in the selected range.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(*) AS value\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierBloodGlucose' AND $__timeFilter(start_date)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#96d98d"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "id": 19,
+      "gridPos": {
+        "x": 16,
+        "y": 41,
+        "w": 8,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      }
+    }
+  ]
+}
