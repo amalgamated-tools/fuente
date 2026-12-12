@@ -44,6 +44,44 @@ struct SyncSummary: Equatable {
     var recoveredOutages = 0
 }
 
+// Tunes the batch size during a sync, the way network protocols tune their
+// speed: grow a little after each quick delivery, halve after a slow one or
+// one that needed a resend. A fast server ends up with fewer, larger
+// uploads; a struggling one gets smaller ones. Starts fresh every sync.
+struct BatchSizer: Equatable {
+    // A delivery under this grows the next batch...
+    static let fast: Duration = .seconds(2)
+    // ...and one at or over this halves it.
+    static let slow: Duration = .seconds(5)
+    static let step = 1_000
+    // A 10,000-record heart rate batch is about 3.3 MB.
+    static let maximum = 10_000
+    static let minimum = 500
+
+    private(set) var size: Int
+    private let floor: Int
+    private let ceiling: Int
+
+    // A start outside the bounds widens them, so a small test batch size
+    // isn't raised to the minimum.
+    init(start: Int) {
+        size = start
+        floor = min(start, Self.minimum)
+        ceiling = max(start, Self.maximum)
+    }
+
+    // full: the batch had as many changes as were asked for. A short batch
+    // ends its type, and its speed says little about a full one, so it
+    // doesn't grow the size; it still shrinks it if it was slow.
+    mutating func record(elapsed: Duration, retried: Bool, full: Bool) {
+        if retried || elapsed >= Self.slow {
+            size = max(floor, size / 2)
+        } else if full, elapsed < Self.fast {
+            size = min(ceiling, size + Self.step)
+        }
+    }
+}
+
 final class SyncEngine {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.fuente", category: "Sync")
 
@@ -71,13 +109,16 @@ final class SyncEngine {
     // Whether the device is locked, so protected files and Health data are
     // unreadable. Checked after a failure to tell a lock from a real error.
     let isDeviceLocked: () -> Bool
+    // Times deliveries for BatchSizer. Injectable so tests control it.
+    let now: () -> ContinuousClock.Instant
 
     init(
         healthKit: any HealthKitServiceProtocol,
         anchors: any AnchorStore,
         destination: any SyncDestination,
         batchSize: Int = SyncEngine.defaultBatchSize,
-        isDeviceLocked: @escaping () -> Bool = { false }
+        isDeviceLocked: @escaping () -> Bool = { false },
+        now: @escaping () -> ContinuousClock.Instant = { .now }
     ) {
         precondition(batchSize > 0, "batchSize must be positive")
         self.healthKit = healthKit
@@ -85,6 +126,7 @@ final class SyncEngine {
         self.destination = destination
         self.batchSize = batchSize
         self.isDeviceLocked = isDeviceLocked
+        self.now = now
     }
 
     // Syncs every type in order. A failure in one type is recorded and the
@@ -104,13 +146,14 @@ final class SyncEngine {
             recordsSent: 0,
             deletionsSent: 0
         )
+        var sizer = BatchSizer(start: batchSize)
 
         for type in types {
             progress.currentType = type.identifier
             onProgress(progress)
 
             do {
-                try await syncType(type, summary: &summary, onRetry: { notice in
+                try await syncType(type, summary: &summary, sizer: &sizer, onRetry: { notice in
                     progress.retry = notice
                     onProgress(progress)
                 }) { records, deletions in
@@ -226,11 +269,13 @@ final class SyncEngine {
 
     // Delivers in an unstructured task (see syncType for why), and counts
     // a batch that only went through after a resend as a recovered outage.
+    // Returns whether it needed a resend.
+    @discardableResult
     private func deliver(
         _ batch: SyncBatch,
         summary: inout SyncSummary,
         onRetry: @escaping (RetryNotice) -> Void
-    ) async throws {
+    ) async throws -> Bool {
         final class Flag { var isSet = false }
         let retried = Flag()
         let destination = self.destination
@@ -241,6 +286,7 @@ final class SyncEngine {
             }
         }.value
         if retried.isSet { summary.recoveredOutages += 1 }
+        return retried.isSet
     }
 
     // HealthKit's error for a query made while the device is locked.
@@ -266,14 +312,21 @@ final class SyncEngine {
     private func syncType(
         _ type: HKSampleType,
         summary: inout SyncSummary,
+        sizer: inout BatchSizer,
         onRetry: @escaping (RetryNotice) -> Void,
         onBatchDelivered: (_ records: Int, _ deletions: Int) -> Void
     ) async throws {
         let identifier = type.identifier
-        let limit = Self.batchSize(for: type, default: batchSize)
+        // ECGs and routes keep their small fixed size, and their timings
+        // don't feed the sizer: a few large records say nothing about how
+        // many small ones an upload can carry.
+        let fixedSize = Self.batchSize(for: type, default: .max)
+        let adapts = destination.adaptsBatchSize && fixedSize == .max
 
         while true {
             try Task.checkCancellation()
+
+            let limit = adapts ? sizer.size : min(fixedSize, batchSize)
 
             let previousAnchor = anchors.anchor(for: identifier)
             let changes = try await healthKit.fetchChanges(
@@ -307,7 +360,16 @@ final class SyncEngine {
                     records: records,
                     deletedUUIDs: deleted
                 )
-                try await deliver(batch, summary: &summary, onRetry: onRetry)
+                let started = now()
+                let retried = try await deliver(batch, summary: &summary, onRetry: onRetry)
+                if adapts {
+                    let before = sizer.size
+                    sizer.record(elapsed: now() - started, retried: retried, full: fetched >= limit)
+                    let after = sizer.size
+                    if after != before {
+                        Self.logger.debug("Batch size \(before) -> \(after)")
+                    }
+                }
 
                 summary.recordsSent += records.count
                 summary.deletionsSent += deleted.count

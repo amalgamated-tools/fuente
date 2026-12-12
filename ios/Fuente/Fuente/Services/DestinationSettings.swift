@@ -110,6 +110,8 @@ struct SelectedDestination: SyncDestination {
         settings.kind == .folder ? folder : server
     }
 
+    var adaptsBatchSize: Bool { current.adaptsBatchSize }
+
     func prepare() throws {
         try current.prepare()
     }
