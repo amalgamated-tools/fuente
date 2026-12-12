@@ -236,12 +236,13 @@ struct SyncHistoryTests {
 
     @Test func rowDetailPutsEachFactOnItsOwnLine() {
         var row = entry(sent: 5_987_269)
-        row.deletionsSent = 1
+        row.deletionsSent = 1_500
         row.recoveredOutages = 3
         row.failedTypes = ["HeartRate"]
 
         #expect(SyncHistoryRow.detailLines(for: row) == [
-            "\(ExportViewModel.count(5_987_269)) sent · 1 deleted · to server · 1m 30s",
+            "\(ExportViewModel.count(5_987_269)) sent · \(ExportViewModel.count(1_500)) deleted · to server · "
+                + SyncHistoryRow.duration(90),
             "Server dropped out 3 times, recovered.",
             "Failed: HeartRate",
         ])

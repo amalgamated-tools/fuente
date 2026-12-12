@@ -66,12 +66,17 @@ struct SyncHistoryRow: View {
         }
     }
 
+    // Like "15m 50s", in the phone's language.
+    static func duration(_ seconds: TimeInterval) -> String {
+        Duration.seconds(seconds.rounded()).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow))
+    }
+
     static func detailLines(for entry: SyncHistoryEntry) -> [String] {
         let destination = entry.destination == DestinationKind.folder.rawValue ? "folder" : "server"
         var parts = ["\(ExportViewModel.count(entry.recordsSent)) sent"]
         if entry.deletionsSent > 0 { parts.append("\(ExportViewModel.count(entry.deletionsSent)) deleted") }
         parts.append("to \(destination)")
-        parts.append(Duration.seconds(entry.duration.rounded()).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow)))
+        parts.append(duration(entry.duration))
         var lines = [parts.joined(separator: " · ")]
         if entry.recoveredOutages > 0 {
             lines.append("Server dropped out \(entry.recoveredOutages) time\(entry.recoveredOutages == 1 ? "" : "s"), recovered.")
