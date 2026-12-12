@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
-    @StateObject private var viewModel = ExportViewModel()
+    @ObservedObject private var viewModel = ExportViewModel.shared
     @State private var showingSettings = false
     @State private var pendingSetup: SetupLink?
     // A link opened while Settings is up waits here until that sheet has

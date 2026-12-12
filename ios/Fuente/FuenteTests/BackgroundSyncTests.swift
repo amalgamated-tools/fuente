@@ -1,0 +1,143 @@
+//
+//  BackgroundSyncTests.swift
+//  FuenteTests
+//
+//  Covers ExportViewModel.syncInBackground, which the Sync Fuente
+//  Shortcuts action runs. Uses the fakes from SyncEngineTests.
+//
+
+import Foundation
+import HealthKit
+import Testing
+@testable import Fuente
+
+@MainActor
+struct BackgroundSyncTests {
+    final class Lock { var locked = false }
+
+    private func makeViewModel(
+        healthKit: ScriptedHealthKit,
+        anchors: InMemoryAnchorStore? = nil,
+        destination: RecordingDestination? = nil,
+        lock: Lock? = nil
+    ) -> ExportViewModel {
+        let lock = lock ?? Lock()
+        return ExportViewModel(
+            healthKit: healthKit, anchors: anchors ?? InMemoryAnchorStore(),
+            destination: destination ?? RecordingDestination(),
+            batchSize: 10, isDeviceLocked: { lock.locked }
+        )
+    }
+
+    private func grantedHealthKit() -> ScriptedHealthKit {
+        let hk = ScriptedHealthKit()
+        hk.needsRequest = false
+        hk.append([.add(heartRateSample())], to: heartRateType)
+        return hk
+    }
+
+    @Test func sendsOnlyNewDataAfterAFullSync() async {
+        let hk = grantedHealthKit()
+        let destination = RecordingDestination()
+        let viewModel = makeViewModel(healthKit: hk, destination: destination)
+
+        let first = await viewModel.startExport().value
+        #expect(first?.recordsSent == 1)
+        #expect(viewModel.hasCompletedFullSync)
+
+        hk.append([.add(heartRateSample(80))], to: heartRateType)
+        let result = await viewModel.syncInBackground()
+
+        guard case let .synced(summary, message) = result else {
+            Issue.record("Expected a sync, got \(result)")
+            return
+        }
+        #expect(summary.recordsSent == 1)
+        #expect(message == "✅ Synced 1 new.")
+        #expect(destination.sampleBatches.flatMap(\.records).count == 2)
+        #expect(viewModel.history.entries.count == 2)
+    }
+
+    @Test func refusesTheFirstFullSync() async {
+        let destination = RecordingDestination()
+        let viewModel = makeViewModel(healthKit: grantedHealthKit(), destination: destination)
+
+        #expect(await viewModel.syncInBackground() == .needsFirstSync)
+        #expect(destination.batches.isEmpty)
+        #expect(viewModel.history.entries.isEmpty)
+    }
+
+    @Test func asksForPermissionsInTheAppFirst() async {
+        let hk = ScriptedHealthKit()
+        let viewModel = makeViewModel(healthKit: hk)
+
+        #expect(await viewModel.syncInBackground() == .needsPermission)
+        #expect(hk.authorizationRequests == 0)
+    }
+
+    // A locked phone is expected in the background, so it's not an error:
+    // nothing is recorded and the status line doesn't change.
+    @Test func skipsQuietlyWhileLocked() async {
+        let hk = grantedHealthKit()
+        let lock = Lock()
+        let destination = RecordingDestination()
+        let viewModel = makeViewModel(healthKit: hk, destination: destination, lock: lock)
+        _ = await viewModel.startExport().value
+        let sent = destination.batches.count
+
+        lock.locked = true
+        hk.append([.add(heartRateSample(80))], to: heartRateType)
+
+        #expect(await viewModel.syncInBackground() == .locked)
+        #expect(destination.batches.count == sent)
+        #expect(viewModel.history.entries.count == 1)
+        #expect(viewModel.statusMessage == "✅ Synced 1 new.")
+    }
+
+    @Test func doesNotInterruptARunningSync() async {
+        let hk = grantedHealthKit()
+        let anchors = InMemoryAnchorStore()
+        try? anchors.saveSnapshot(Data([1]), for: "fullSyncCompleted")
+        let viewModel = makeViewModel(healthKit: hk, anchors: anchors)
+
+        let running = viewModel.startExport()
+        #expect(await viewModel.syncInBackground() == .alreadySyncing)
+        #expect(await running.value?.recordsSent == 1)
+    }
+
+    @Test func reportsWhyItCouldNotStart() async {
+        let destination = RecordingDestination()
+        let viewModel = makeViewModel(healthKit: grantedHealthKit(), destination: destination)
+        _ = await viewModel.startExport().value
+
+        destination.prepareError = ServerSettingsError.notConfigured
+        let result = await viewModel.syncInBackground()
+
+        #expect(result == .didNotStart(ServerSettingsError.notConfigured.localizedDescription))
+    }
+
+    // A sync that paused partway hasn't sent the full history yet.
+    @Test func pausedSyncIsNotAFullSync() async {
+        let lock = Lock()
+        lock.locked = true
+        let hk = grantedHealthKit()
+        hk.failingTypes = [heartRateType.identifier]
+        let viewModel = makeViewModel(healthKit: hk, lock: lock)
+
+        let summary = await viewModel.startExport().value
+
+        #expect(summary?.pausedForLock == true)
+        #expect(!viewModel.hasCompletedFullSync)
+    }
+
+    @Test func resettingStartsOverWithAFullSync() async {
+        let viewModel = makeViewModel(healthKit: grantedHealthKit())
+        _ = await viewModel.startExport().value
+        #expect(viewModel.hasCompletedFullSync)
+
+        viewModel.resetSyncState()
+
+        #expect(!viewModel.hasCompletedFullSync)
+        #expect(await viewModel.syncInBackground() == .needsFirstSync)
+    }
+}

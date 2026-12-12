@@ -21,6 +21,9 @@ final class ExportViewModel: ObservableObject {
     @Published var isExporting = false
     @Published var statusMessage = "Ready"
     @Published var exportProgress: Double = 0.0 // Tracks between 0.0 and 1.0
+    // Mirrors hasCompletedFullSync, so background delivery can turn on
+    // after the first full sync and off after a reset.
+    @Published private(set) var fullSyncDone = false
 
     let healthKit: any HealthKitServiceProtocol
     let anchors: any AnchorStore
@@ -29,8 +32,12 @@ final class ExportViewModel: ObservableObject {
     let destinationSettings: DestinationSettings
     let history: SyncHistory
 
+    // The one the app uses, shared by the screen and the Shortcuts action
+    // so they never sync at the same time.
+    static let shared = ExportViewModel()
+
     // Holds the in-flight sync so it can be cancelled from the UI.
-    private var exportTask: Task<Void, Never>?
+    private var exportTask: Task<SyncSummary?, Never>?
     private var exportGeneration: UInt64 = 0
 
     // Checks the saved server address and token. Injected for tests.
@@ -84,6 +91,7 @@ final class ExportViewModel: ObservableObject {
             batchSize: batchSize,
             isDeviceLocked: isDeviceLocked
         )
+        self.fullSyncDone = hasCompletedFullSync
     }
 
     func requestAuthorization() async {
@@ -131,19 +139,57 @@ final class ExportViewModel: ObservableObject {
 
     // Kicks off a sync, retaining the Task so it can be cancelled. A
     // cancelled sync may still be finishing an upload; the new sync waits for
-    // it so the server applies batches in order.
-    func startExport() {
+    // it so the server applies batches in order. The task's value is nil if
+    // the sync didn't run to the end.
+    @discardableResult
+    func startExport() -> Task<SyncSummary?, Never> {
         let previous = exportTask
         previous?.cancel()
         exportGeneration &+= 1
         let generation = exportGeneration
-        exportTask = Task { [weak self] in
-            await previous?.value
-            _ = await self?.sync(generation: generation)
+        let task = Task { [weak self] () -> SyncSummary? in
+            _ = await previous?.value
+            let summary = await self?.sync(generation: generation)
             if self?.exportGeneration == generation {
                 self?.exportTask = nil
             }
+            return summary
         }
+        exportTask = task
+        return task
+    }
+
+    // Whether a sync has reached the end since the destination was last
+    // set or reset. Kept with the anchors, so anything that resets them
+    // clears this too.
+    var hasCompletedFullSync: Bool {
+        anchors.snapshot(for: Self.fullSyncKey) != nil
+    }
+
+    private static let fullSyncKey = "fullSyncCompleted"
+
+    // A sync started without the app on screen, by the Shortcuts action.
+    // It only sends what changed since the last sync, so it never starts
+    // the first full export: that can take minutes, more than iOS gives an
+    // app in the background. It never interrupts a sync already running.
+    func syncInBackground() async -> BackgroundSyncResult {
+        guard exportTask == nil, !isExporting else { return .alreadySyncing }
+        // Health data can't be read while locked. Not an error: the next
+        // run catches up.
+        if engine.isDeviceLocked() { return .locked }
+        // The permissions sheet can only be shown with the app open.
+        if await healthKit.needsAuthorizationRequest() { return .needsPermission }
+        guard hasCompletedFullSync else { return .needsFirstSync }
+        guard exportTask == nil, !isExporting else { return .alreadySyncing }
+        do {
+            try engine.destination.prepare()
+        } catch {
+            return .didNotStart(error.localizedDescription)
+        }
+        guard let summary = await startExport().value else {
+            return .stopped(statusMessage)
+        }
+        return .synced(summary, message: statusMessage)
     }
 
     // Cancels an in-flight sync and resets UI state immediately. Batches
@@ -191,6 +237,7 @@ final class ExportViewModel: ObservableObject {
         var changeNote: String?
         if changed {
             try anchors.reset()
+            fullSyncDone = false
             let note = kind == oldKind && kind == .server
                 ? "Server changed. Next sync will send your full history."
                 : "Destination changed. Next sync will send your full history."
@@ -261,6 +308,7 @@ final class ExportViewModel: ObservableObject {
         guard !isExporting else { return }
         do {
             try anchors.reset()
+            fullSyncDone = false
             self.statusMessage = "Next sync will re-export everything."
         } catch {
             Self.logger.error("Failed to reset anchors: \(error.localizedDescription, privacy: .public)")
@@ -337,9 +385,18 @@ final class ExportViewModel: ObservableObject {
         Self.logger.notice(
             "Sync ended: \(summary.recordsSent) sent, \(summary.deletionsSent) deleted, \(summary.failedTypes.count) types failed, \(summary.recoveredOutages) outages recovered, paused for lock: \(summary.pausedForLock), paused for server: \(summary.pausedForUnavailable)"
         )
-        history.record(Self.historyEntry(
+        let entry = Self.historyEntry(
             for: summary, startedAt: startedAt, destination: destination, message: statusMessage
-        ))
+        )
+        history.record(entry)
+        if entry.outcome == .completed || entry.outcome == .completedWithFailures {
+            do {
+                try anchors.saveSnapshot(Data([1]), for: Self.fullSyncKey)
+                fullSyncDone = true
+            } catch {
+                Self.logger.error("Couldn't save full sync marker: \(error.localizedDescription, privacy: .public)")
+            }
+        }
         return summary
     }
 
@@ -484,4 +541,22 @@ final class ExportViewModel: ObservableObject {
         let logs = await Task.detached { DiagnosticsReport.currentProcessLogs() }.value
         return DiagnosticsReport.text(app: app, history: entries, logs: logs)
     }
+}
+
+// How a sync started from Shortcuts went.
+enum BackgroundSyncResult: Equatable {
+    // Ran to the end. `message` is what the status line says.
+    case synced(SyncSummary, message: String)
+    // The iPhone is locked, so Health data can't be read. Nothing was tried.
+    case locked
+    // Another sync is running, which will pick up the same changes.
+    case alreadySyncing
+    // Health permissions haven't been granted yet.
+    case needsPermission
+    // The first full export hasn't finished yet.
+    case needsFirstSync
+    // Couldn't start, such as no server address. Carries the reason.
+    case didNotStart(String)
+    // Started, but was cancelled or replaced before the end.
+    case stopped(String)
 }
