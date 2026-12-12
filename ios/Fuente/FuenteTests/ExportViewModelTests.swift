@@ -403,8 +403,11 @@ final class SlowDestination: SyncDestination {
     }
 }
 
+// Returns as soon as the condition holds; the timeout only matters when a
+// test is failing. It's generous because the main-actor tests share one
+// thread, and on a slow CI runner they have taken ~20 s together.
 @MainActor
-func waitUntil(timeout: Duration = .seconds(5), _ condition: () -> Bool) async throws {
+func waitUntil(timeout: Duration = .seconds(60), _ condition: () -> Bool) async throws {
     let deadline = ContinuousClock.now + timeout
     while !condition() {
         guard ContinuousClock.now < deadline else {
