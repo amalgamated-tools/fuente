@@ -583,7 +583,7 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
+            "showPoints": "auto",
             "spanNulls": false,
             "thresholdsStyle": {
               "mode": "dashed"
@@ -704,7 +704,7 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
+            "showPoints": "auto",
             "spanNulls": false
           },
           "decimals": 1
@@ -801,7 +801,7 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
+            "showPoints": "auto",
             "spanNulls": false
           },
           "decimals": 1
@@ -901,7 +901,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "time_series",
-          "rawSql": "-- Reads 30 extra days before the visible range, so the first points'\n-- averages cover a full 30 days whatever range is shown.\nWITH bp AS (\n  -- A cuff saves systolic and diastolic as two samples with the same time.\n  SELECT start_date AS time,\n         avg(value) FILTER (WHERE type = 'HKQuantityTypeIdentifierBloodPressureSystolic') AS systolic,\n         avg(value) FILTER (WHERE type = 'HKQuantityTypeIdentifierBloodPressureDiastolic') AS diastolic\n  FROM health_records\n  WHERE type IN ('HKQuantityTypeIdentifierBloodPressureSystolic', 'HKQuantityTypeIdentifierBloodPressureDiastolic')\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n  GROUP BY start_date, source_revision_id\n)\nSELECT * FROM (\n  SELECT time,\n         systolic AS \"Systolic\",\n         diastolic AS \"Diastolic\",\n         avg(systolic) OVER w AS \"Systolic 30-day average\",\n         avg(diastolic) OVER w AS \"Diastolic 30-day average\"\n  FROM bp\n  WINDOW w AS (ORDER BY time RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW)\n) t\nWHERE $__timeFilter(time)\nORDER BY 1"
+          "rawSql": "-- Reads 30 extra days before the visible range, so the first points'\n-- averages cover a full 30 days whatever range is shown.\nWITH bp AS (\n  -- A cuff saves systolic and diastolic as two samples with the same time.\n  SELECT start_date AS time,\n         avg(value) FILTER (WHERE type = 'HKQuantityTypeIdentifierBloodPressureSystolic') AS systolic,\n         avg(value) FILTER (WHERE type = 'HKQuantityTypeIdentifierBloodPressureDiastolic') AS diastolic\n  FROM health_records\n  WHERE type IN ('HKQuantityTypeIdentifierBloodPressureSystolic', 'HKQuantityTypeIdentifierBloodPressureDiastolic')\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n  GROUP BY start_date, source_revision_id\n)\nSELECT * FROM (\n  SELECT time,\n         systolic AS \"Systolic\",\n         diastolic AS \"Diastolic\",\n         avg(systolic) OVER w AS \"Systolic 30-day average\",\n         avg(diastolic) OVER w AS \"Diastolic 30-day average\"\n  FROM bp\n  -- Only complete readings, as in the overview and the table.\n  WHERE systolic IS NOT NULL AND diastolic IS NOT NULL\n  WINDOW w AS (ORDER BY time RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW)\n) t\nWHERE $__timeFilter(time)\nORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -911,7 +911,7 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
+            "showPoints": "auto",
             "spanNulls": false,
             "thresholdsStyle": {
               "mode": "dashed"
@@ -1175,7 +1175,7 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
+            "showPoints": "auto",
             "spanNulls": false
           },
           "decimals": 1
@@ -1270,10 +1270,6 @@
               {
                 "id": "custom.spanNulls",
                 "value": true
-              },
-              {
-                "id": "custom.showPoints",
-                "value": "auto"
               }
             ]
           }
