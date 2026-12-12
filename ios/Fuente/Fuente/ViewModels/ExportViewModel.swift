@@ -186,10 +186,28 @@ final class ExportViewModel: ObservableObject {
         } catch {
             return .didNotStart(error.localizedDescription)
         }
-        guard let summary = await startExport().value else {
-            return .stopped(statusMessage)
+        // Cancelling the caller, for example when background time runs
+        // out, stops only this sync, never one the app started.
+        guard !Task.isCancelled else { return .stopped("Stopped before it started.") }
+        let task = startExport()
+        let summary = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
         }
+        guard let summary else { return .stopped(statusMessage) }
         return .synced(summary, message: statusMessage)
+    }
+
+    // Returns once no sync is running, or when the caller is cancelled.
+    func waitUntilIdle() async {
+        while exportTask != nil || isExporting {
+            do {
+                try await Task.sleep(for: .milliseconds(250))
+            } catch {
+                return
+            }
+        }
     }
 
     // Cancels an in-flight sync and resets UI state immediately. Batches
@@ -389,7 +407,11 @@ final class ExportViewModel: ObservableObject {
             for: summary, startedAt: startedAt, destination: destination, message: statusMessage
         )
         history.record(entry)
-        if entry.outcome == .completed || entry.outcome == .completedWithFailures {
+        // Only a sync with no failures marks the full history as sent: a
+        // type that failed may have no anchor yet, and a background sync
+        // would then try to read its whole history. Once set, a later
+        // failure leaves the marker alone.
+        if entry.outcome == .completed {
             do {
                 try anchors.saveSnapshot(Data([1]), for: Self.fullSyncKey)
                 fullSyncDone = true
@@ -549,7 +571,7 @@ enum BackgroundSyncResult: Equatable {
     case synced(SyncSummary, message: String)
     // The iPhone is locked, so Health data can't be read. Nothing was tried.
     case locked
-    // Another sync is running, which will pick up the same changes.
+    // Another sync is running. It may have read a type before it changed.
     case alreadySyncing
     // Health permissions haven't been granted yet.
     case needsPermission
@@ -559,4 +581,21 @@ enum BackgroundSyncResult: Equatable {
     case didNotStart(String)
     // Started, but was cancelled or replaced before the end.
     case stopped(String)
+}
+
+extension BackgroundSyncResult {
+    // For the system log: the outcome and counts, without messages or
+    // error text that could name a server or folder.
+    var logDescription: String {
+        switch self {
+        case let .synced(summary, _):
+            "synced: \(summary.recordsSent) sent, \(summary.deletionsSent) deleted, \(summary.failedTypes.count) types failed"
+        case .locked: "skipped, locked"
+        case .alreadySyncing: "skipped, already syncing"
+        case .needsPermission: "skipped, needs permission"
+        case .needsFirstSync: "skipped, needs the first sync"
+        case .didNotStart: "did not start"
+        case .stopped: "stopped"
+        }
+    }
 }

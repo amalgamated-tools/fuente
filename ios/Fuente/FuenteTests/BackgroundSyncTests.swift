@@ -130,6 +130,65 @@ struct BackgroundSyncTests {
         #expect(!viewModel.hasCompletedFullSync)
     }
 
+    // A type that failed may have no anchor, so a background sync would
+    // read its whole history. A clean sync is needed first.
+    @Test func syncWithFailuresIsNotAFullSync() async {
+        let hk = grantedHealthKit()
+        hk.failingTypes = [heartRateType.identifier]
+        let viewModel = makeViewModel(healthKit: hk)
+
+        let summary = await viewModel.startExport().value
+
+        #expect(summary?.failedTypes == [heartRateType.identifier])
+        #expect(!viewModel.hasCompletedFullSync)
+        #expect(await viewModel.syncInBackground() == .needsFirstSync)
+    }
+
+    @Test func laterFailuresKeepTheFullSync() async {
+        let hk = grantedHealthKit()
+        let viewModel = makeViewModel(healthKit: hk)
+        _ = await viewModel.startExport().value
+
+        hk.failingTypes = [heartRateType.identifier]
+        _ = await viewModel.startExport().value
+
+        #expect(viewModel.hasCompletedFullSync)
+    }
+
+    // Cancelling a background sync, as running out of time does, stops
+    // the export it started and records it as cancelled.
+    @Test func cancellingStopsItsOwnSync() async throws {
+        let hk = grantedHealthKit()
+        let destination = SlowDestination()
+        let viewModel = ExportViewModel(
+            healthKit: hk, anchors: InMemoryAnchorStore(), destination: destination,
+            batchSize: 1, isDeviceLocked: { false }
+        )
+        _ = await viewModel.startExport().value
+        hk.append((0..<5).map { .add(heartRateSample(60 + Double($0))) }, to: heartRateType)
+        let started = destination.started
+
+        let background = Task { await viewModel.syncInBackground() }
+        try await waitUntil { destination.started > started }
+        background.cancel()
+
+        #expect(await background.value == .stopped("Export cancelled."))
+        #expect(destination.started < started + 5)
+        #expect(viewModel.history.entries.first?.outcome == .cancelled)
+        #expect(!viewModel.isExporting)
+    }
+
+    // Waits out a running sync, then returns.
+    @Test func waitsUntilNoSyncIsRunning() async {
+        let viewModel = makeViewModel(healthKit: grantedHealthKit())
+        let running = viewModel.startExport()
+
+        await viewModel.waitUntilIdle()
+
+        #expect(!viewModel.isExporting)
+        #expect(await running.value?.recordsSent == 1)
+    }
+
     @Test func resettingStartsOverWithAFullSync() async {
         let viewModel = makeViewModel(healthKit: grantedHealthKit())
         _ = await viewModel.startExport().value

@@ -91,10 +91,11 @@ final class BackgroundDelivery {
             observer: observer,
             types: model.healthKit.typesToSync,
             sync: {
-                await withBackgroundTime(named: "Health changed", onExpire: { model.cancelExport() }) {
+                await withBackgroundTime(named: "Health changed") {
                     await model.syncInBackground()
                 }
             },
+            waitForIdle: { await model.waitUntilIdle() },
             isAppActive: { UIApplication.shared.applicationState == .active }
         )
     }()
@@ -102,8 +103,10 @@ final class BackgroundDelivery {
     private let observer: any HealthChangeObserving
     private let types: [HKSampleType]
     private let sync: () async -> BackgroundSyncResult
+    private let waitForIdle: () async -> Void
     private let isAppActive: () -> Bool
     private let settle: Duration
+    private let deadline: Duration
 
     private var started = false
     // Handlers for changes the next sync will send.
@@ -114,21 +117,27 @@ final class BackgroundDelivery {
 
     // `settle` is how long to wait after a change before syncing: HealthKit
     // reports each type separately, so one Watch sync can wake the app for
-    // a dozen types at once.
+    // a dozen types at once. `deadline` is how long the sync gets before
+    // it's stopped and HealthKit is told the change was handled: iOS gives
+    // about 30 seconds per wake, and settling uses some of it.
     init(
         observer: any HealthChangeObserving,
         types: [HKSampleType],
         sync: @escaping () async -> BackgroundSyncResult,
+        waitForIdle: @escaping () async -> Void,
         isAppActive: @escaping () -> Bool,
-        settle: Duration = .seconds(2)
+        settle: Duration = .seconds(2),
+        deadline: Duration = .seconds(25)
     ) {
         // Blood pressure readings are correlations, which can't be
         // observed. Their systolic and diastolic values can.
         self.types = types.filter { !($0 is HKCorrelationType) }
         self.observer = observer
         self.sync = sync
+        self.waitForIdle = waitForIdle
         self.isAppActive = isAppActive
         self.settle = settle
+        self.deadline = deadline
     }
 
     // Starts the observers, and turns background delivery on while
@@ -174,11 +183,27 @@ final class BackgroundDelivery {
     }
 
     private func runSync() async {
-        let handlers = waiting
+        let handlers = Acknowledgement(waiting)
         waiting = []
-        let result = await sync()
-        Self.logger.notice("Background sync for new Health data: \(String(describing: result), privacy: .public)")
-        handlers.forEach { $0() }
+        // The app may have opened while the changes settled, including
+        // at launch, when it's inactive for a moment before it's active.
+        if isAppActive() {
+            handlers.send()
+        } else {
+            let work = Task { await self.syncWhenIdle() }
+            let deadline = deadline
+            let timer = Task {
+                try? await Task.sleep(for: deadline)
+                guard !Task.isCancelled else { return }
+                Self.logger.notice("Background sync for new Health data ran out of time")
+                work.cancel()
+                handlers.send()
+            }
+            let result = await work.value
+            timer.cancel()
+            Self.logger.notice("Background sync for new Health data: \(result.logDescription, privacy: .public)")
+            handlers.send()
+        }
         pending = nil
         // Changes reported mid-sync may have come after their type was
         // read, so they get a sync of their own.
@@ -187,6 +212,17 @@ final class BackgroundDelivery {
             waiting = []
             next.forEach { changeObserved($0) }
         }
+    }
+
+    // A sync already running, started by the app or Shortcuts, may have
+    // read a type before it changed. So wait for it to finish, then sync
+    // again; never alongside it.
+    private func syncWhenIdle() async -> BackgroundSyncResult {
+        let result = await sync()
+        guard result == .alreadySyncing else { return result }
+        await waitForIdle()
+        guard !Task.isCancelled else { return result }
+        return await sync()
     }
 
     // Updates run in order, so a quick reset after a sync can't leave
@@ -206,19 +242,59 @@ final class BackgroundDelivery {
     }
 }
 
-// Asks iOS for time to finish `body` in the background. If the time runs
-// out, `onExpire` should stop the work; a stopped sync picks up where it
-// left off next time.
+// Calls each of HealthKit's completion handlers exactly once, whether the
+// sync finishes or runs out of time first.
 @MainActor
-func withBackgroundTime<T>(
-    named name: String,
-    onExpire: @escaping @MainActor () -> Void,
-    _ body: () async -> T
-) async -> T {
-    let app = UIApplication.shared
-    let taskID = app.beginBackgroundTask(withName: name) { onExpire() }
-    defer {
-        if taskID != .invalid { app.endBackgroundTask(taskID) }
+private final class Acknowledgement {
+    private var handlers: [() -> Void]
+
+    init(_ handlers: [() -> Void]) {
+        self.handlers = handlers
     }
-    return await body()
+
+    func send() {
+        let handlers = handlers
+        self.handlers = []
+        handlers.forEach { $0() }
+    }
+}
+
+// Asks iOS for time to finish `body` in the background. If the time runs
+// out, or the caller is cancelled, `body` is cancelled: a sync then stops
+// only the export it started, and picks up where it left off next time.
+// On expiry iOS gets its time back at once, without waiting for an
+// upload that's still finishing.
+@MainActor
+func withBackgroundTime<T: Sendable>(
+    named name: String,
+    _ body: @escaping @MainActor () async -> T
+) async -> T {
+    let work = Task { @MainActor in await body() }
+    let backgroundTime = BackgroundTime(named: name) { work.cancel() }
+    defer { backgroundTime.end() }
+    return await withTaskCancellationHandler {
+        await work.value
+    } onCancel: {
+        work.cancel()
+    }
+}
+
+@MainActor
+private final class BackgroundTime {
+    private var taskID: UIBackgroundTaskIdentifier = .invalid
+
+    init(named name: String, onExpire: @escaping @MainActor () -> Void) {
+        taskID = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            MainActor.assumeIsolated {
+                onExpire()
+                self?.end()
+            }
+        }
+    }
+
+    func end() {
+        guard taskID != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(taskID)
+        taskID = .invalid
+    }
 }

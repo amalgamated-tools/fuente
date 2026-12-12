@@ -44,14 +44,21 @@ struct BackgroundDeliveryTests {
 
     final class Handled: @unchecked Sendable { var done = false }
 
-    final class Counter { var syncs = 0; var active = false }
+    final class Counter {
+        var syncs = 0
+        var waits = 0
+        var active = false
+        var cancelled = false
+    }
 
     private let bloodPressure = HKCorrelationType.correlationType(forIdentifier: .bloodPressure)!
 
     private func makeDelivery(
         _ observer: FakeObserver,
         counter: Counter,
-        result: BackgroundSyncResult = .locked,
+        result: @escaping (Int) -> BackgroundSyncResult = { _ in .locked },
+        settle: Duration = .milliseconds(20),
+        deadline: Duration = .seconds(60),
         duringSync: @escaping () async -> Void = {}
     ) -> BackgroundDelivery {
         BackgroundDelivery(
@@ -60,10 +67,13 @@ struct BackgroundDeliveryTests {
             sync: {
                 counter.syncs += 1
                 await duringSync()
-                return result
+                counter.cancelled = Task.isCancelled
+                return result(counter.syncs)
             },
+            waitForIdle: { counter.waits += 1 },
             isAppActive: { counter.active },
-            settle: .milliseconds(20)
+            settle: settle,
+            deadline: deadline
         )
     }
 
@@ -133,6 +143,61 @@ struct BackgroundDeliveryTests {
 
         #expect(counter.syncs == 0)
         #expect(report.done)
+    }
+
+    // Opening the app while changes settle, or the moment at launch when
+    // it's inactive, mustn't start a sync on screen.
+    @Test func skipsTheSyncIfTheAppOpensWhileChangesSettle() async {
+        let observer = FakeObserver()
+        let counter = Counter()
+        // Long enough that the app opens before the window ends.
+        let delivery = makeDelivery(observer, counter: counter, settle: .milliseconds(500))
+        delivery.start(ready: Just(false))
+
+        let report = observer.reportChange()
+        await settle()
+        counter.active = true
+        await delivery.waitForSync()
+        await settle()
+
+        #expect(counter.syncs == 0)
+        #expect(report.done)
+    }
+
+    // A sync the app or Shortcuts started may have read the type before
+    // it changed, so the change gets a sync once that one finishes.
+    @Test func syncsAgainAfterASyncThatWasAlreadyRunning() async {
+        let observer = FakeObserver()
+        let counter = Counter()
+        let delivery = makeDelivery(observer, counter: counter, result: { $0 == 1 ? .alreadySyncing : .locked })
+        delivery.start(ready: Just(false))
+
+        let report = observer.reportChange()
+        await settle()
+        await delivery.waitForSync()
+        await settle()
+
+        #expect(counter.syncs == 2)
+        #expect(counter.waits == 1)
+        #expect(report.done)
+    }
+
+    // HealthKit backs off if it isn't told in time, so a slow sync is
+    // stopped and the change acknowledged at the deadline.
+    @Test func stopsASlowSyncAtTheDeadline() async throws {
+        let observer = FakeObserver()
+        let counter = Counter()
+        let delivery = makeDelivery(observer, counter: counter, deadline: .milliseconds(50)) {
+            try? await Task.sleep(for: .seconds(30))
+        }
+        delivery.start(ready: Just(false))
+
+        let report = observer.reportChange()
+        try await waitUntil(timeout: .seconds(10)) { report.done }
+        await delivery.waitForSync()
+
+        #expect(counter.syncs == 1)
+        #expect(counter.cancelled)
     }
 
     @Test func turnsDeliveryOnAfterTheFullSyncAndOffAfterAReset() async {

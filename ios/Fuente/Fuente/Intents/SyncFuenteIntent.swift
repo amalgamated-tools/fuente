@@ -19,7 +19,7 @@ struct SyncFuenteIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
         let model = ExportViewModel.shared
-        let result = await withBackgroundTime(named: "Sync Fuente", onExpire: { model.cancelExport() }) {
+        let result = await withBackgroundTime(named: "Sync Fuente") {
             await model.syncInBackground()
         }
         switch result {
