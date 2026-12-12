@@ -70,20 +70,20 @@
         "name": "mass",
         "label": "Weight",
         "type": "custom",
-        "query": "kg : 1,lb : 2.20462262185",
+        "query": "lb : 2.20462262185,kg : 1",
         "current": {
-          "text": "kg",
-          "value": "1"
+          "text": "lb",
+          "value": "2.20462262185"
         },
         "options": [
           {
-            "text": "kg",
-            "value": "1",
+            "text": "lb",
+            "value": "2.20462262185",
             "selected": true
           },
           {
-            "text": "lb",
-            "value": "2.20462262185",
+            "text": "kg",
+            "value": "1",
             "selected": false
           }
         ],
@@ -399,7 +399,7 @@
     {
       "type": "stat",
       "title": "Blood glucose (${glucose:text})",
-      "description": "Average blood glucose across the readings in the selected range.",
+      "description": "Average blood glucose in the selected range. Each day counts equally.",
       "targets": [
         {
           "refId": "A",
@@ -410,7 +410,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "SELECT avg(value) * ${glucose} AS value\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierBloodGlucose' AND $__timeFilter(start_date)"
+          "rawSql": "-- Each day's average first, so a continuous monitor's many readings don't\n-- outweigh a day of finger pricks.\nWITH d AS (\n  SELECT avg(value) AS value\n  FROM health_records\n  WHERE type = 'HKQuantityTypeIdentifierBloodGlucose' AND $__timeFilter(start_date)\n  GROUP BY date_trunc('day', start_date)\n)\nSELECT avg(value) * ${glucose} AS value FROM d"
         }
       ],
       "fieldConfig": {
@@ -465,7 +465,7 @@
     {
       "type": "timeseries",
       "title": "Weight (${mass:text})",
-      "description": "Every weight reading, with a 30-day average. Pick kilograms or pounds in the **Weight** menu.",
+      "description": "Every weight reading, with a 30-day average. Pick pounds or kilograms in the **Weight** menu.",
       "targets": [
         {
           "refId": "A",
@@ -1060,7 +1060,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "WITH bp AS (\n  -- A cuff saves systolic and diastolic as two samples with the same time.\n  SELECT start_date AS time,\n         avg(value) FILTER (WHERE type = 'HKQuantityTypeIdentifierBloodPressureSystolic') AS systolic,\n         avg(value) FILTER (WHERE type = 'HKQuantityTypeIdentifierBloodPressureDiastolic') AS diastolic\n  FROM health_records\n  WHERE type IN ('HKQuantityTypeIdentifierBloodPressureSystolic', 'HKQuantityTypeIdentifierBloodPressureDiastolic')\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n  GROUP BY start_date, source_revision_id\n)\nSELECT time AS \"Time\",\n       round(systolic) AS \"Systolic\",\n       round(diastolic) AS \"Diastolic\",\n       CASE\n           WHEN systolic > 180 OR diastolic > 120 THEN 'Crisis'\n           WHEN systolic >= 140 OR diastolic >= 90 THEN 'Stage 2'\n           WHEN systolic >= 130 OR diastolic >= 80 THEN 'Stage 1'\n           WHEN systolic >= 120 THEN 'Elevated'\n           ELSE 'Normal'\n         END AS \"Category\"\nFROM bp\nWHERE $__timeFilter(time) AND systolic IS NOT NULL AND diastolic IS NOT NULL\nORDER BY 1 DESC"
+          "rawSql": "WITH bp AS (\n  -- A cuff saves systolic and diastolic as two samples with the same time.\n  SELECT start_date AS time,\n         avg(value) FILTER (WHERE type = 'HKQuantityTypeIdentifierBloodPressureSystolic') AS systolic,\n         avg(value) FILTER (WHERE type = 'HKQuantityTypeIdentifierBloodPressureDiastolic') AS diastolic\n  FROM health_records\n  WHERE type IN ('HKQuantityTypeIdentifierBloodPressureSystolic', 'HKQuantityTypeIdentifierBloodPressureDiastolic')\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n  GROUP BY start_date, source_revision_id\n), shown AS (\n  -- The category uses the rounded numbers shown, so they never disagree.\n  SELECT time, round(systolic) AS systolic, round(diastolic) AS diastolic\n  FROM bp\n  WHERE $__timeFilter(time) AND systolic IS NOT NULL AND diastolic IS NOT NULL\n)\nSELECT time AS \"Time\",\n       systolic AS \"Systolic\",\n       diastolic AS \"Diastolic\",\n       CASE\n           WHEN systolic > 180 OR diastolic > 120 THEN 'Crisis'\n           WHEN systolic >= 140 OR diastolic >= 90 THEN 'Stage 2'\n           WHEN systolic >= 130 OR diastolic >= 80 THEN 'Stage 1'\n           WHEN systolic >= 120 THEN 'Elevated'\n           ELSE 'Normal'\n         END AS \"Category\"\nFROM shown\nORDER BY 1 DESC"
         }
       ],
       "fieldConfig": {
@@ -1154,7 +1154,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "time_series",
-          "rawSql": "SELECT date_trunc('hour', start_date) AS time, CASE metadata->>'HKBloodGlucoseMealTime'\n           WHEN '1' THEN 'Before a meal'\n           WHEN '2' THEN 'After a meal'\n           ELSE 'Reading'\n         END AS metric,\n       avg(value * ${glucose}) AS value\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierBloodGlucose' AND $__timeFilter(start_date)\nGROUP BY 1, 2\nORDER BY 1"
+          "rawSql": "-- An hour that starts before the range is drawn at the range's start.\nSELECT greatest(date_trunc('hour', start_date), $__timeFrom()::timestamptz) AS time,\n       CASE metadata->>'HKBloodGlucoseMealTime'\n           WHEN '1' THEN 'Before a meal'\n           WHEN '2' THEN 'After a meal'\n           ELSE 'Reading'\n         END AS metric,\n       avg(value * ${glucose}) AS value\nFROM health_records\nWHERE type = 'HKQuantityTypeIdentifierBloodGlucose' AND $__timeFilter(start_date)\nGROUP BY 1, 2\nORDER BY 1"
         },
         {
           "refId": "B",
@@ -1165,7 +1165,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "time_series",
-          "rawSql": "-- Reads 30 extra days before the visible range, so the first points'\n-- averages cover a full 30 days whatever range is shown.\nWITH daily AS (\n  -- Each day's average first, so a continuous monitor's many readings don't\n  -- outweigh a day of finger pricks.\n  SELECT date_trunc('day', start_date) AS day, avg(value * ${glucose}) AS value\n  FROM health_records\n  WHERE type = 'HKQuantityTypeIdentifierBloodGlucose'\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n  GROUP BY 1\n)\nSELECT * FROM (\n  SELECT day AS time,\n         avg(value) OVER (ORDER BY day RANGE BETWEEN INTERVAL '30 days' PRECEDING AND CURRENT ROW)\n           AS \"30-day average\"\n  FROM daily\n) t\nWHERE $__timeFilter(time)\nORDER BY 1"
+          "rawSql": "-- Reads 30 extra days before the visible range, so the first points'\n-- averages cover a full 30 days whatever range is shown.\nWITH daily AS (\n  -- Each day's average first, so a continuous monitor's many readings don't\n  -- outweigh a day of finger pricks.\n  SELECT date_trunc('day', start_date) AS day, avg(value * ${glucose}) AS value\n  FROM health_records\n  WHERE type = 'HKQuantityTypeIdentifierBloodGlucose'\n    AND start_date >= $__timeFrom()::timestamptz - INTERVAL '30 days'\n    AND start_date <= $__timeTo()::timestamptz\n  GROUP BY 1\n)\nSELECT greatest(day, $__timeFrom()::timestamptz) AS time, \"30-day average\" FROM (\n  -- 29 days before plus the day itself make 30 days.\n  SELECT day,\n         avg(value) OVER (ORDER BY day RANGE BETWEEN INTERVAL '29 days' PRECEDING AND CURRENT ROW)\n           AS \"30-day average\"\n  FROM daily\n) t\n-- Keeps a day that starts before the range, drawn at the range's start.\nWHERE day + INTERVAL '1 day' > $__timeFrom()::timestamptz\n  AND day <= $__timeTo()::timestamptz\nORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -1270,6 +1270,10 @@
               {
                 "id": "custom.spanNulls",
                 "value": true
+              },
+              {
+                "id": "custom.showPoints",
+                "value": "auto"
               }
             ]
           }

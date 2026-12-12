@@ -76,7 +76,7 @@ to keep one, export the dashboard's JSON over its file in `grafana/dashboards/`.
   below 2% as 2%.
 - **ECGs** are drawn from the voltages the app sends, in three 10-second
   strips. Pick one in the **ECG** menu or click a row in the ECG table.
-- **Units are menus.** Pick kilograms or pounds in the **Weight** menu and
-  mg/dL or mmol/L in the **Glucose** menu.
+- **Units are menus.** Weight starts in pounds; pick kilograms in the
+  **Weight** menu. Pick mg/dL or mmol/L in the **Glucose** menu.
 - **Blood pressure categories** follow the 2017 ACC/AHA guideline, and each
   reading takes the higher of its systolic and diastolic categories.
