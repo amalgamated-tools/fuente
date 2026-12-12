@@ -7,6 +7,7 @@ They need Grafana 11 or later with the built-in PostgreSQL data source.
 | --- | --- |
 | `heart.json` | Resting, walking and variability trends; cardio fitness; daily heart rate; AFib burden; heart alerts; every ECG, with a waveform viewer |
 | `sleep.json` | Sleep stages and time asleep each night; bedtime and wake time; breathing rate, blood oxygen and breathing disturbances while asleep; wrist temperature; sleeping heart rate; sleep apnea notifications |
+| `body.json` | Weight, BMI, body fat and lean mass with 30-day averages; blood pressure with its category per reading and hypertension notifications; blood glucose, time in range and meal tags |
 
 ## 1. Create a read-only database login
 
@@ -75,3 +76,7 @@ to keep one, export the dashboard's JSON over its file in `grafana/dashboards/`.
   below 2% as 2%.
 - **ECGs** are drawn from the voltages the app sends, in three 10-second
   strips. Pick one in the **ECG** menu or click a row in the ECG table.
+- **Units are menus.** Weight starts in pounds; pick kilograms in the
+  **Weight** menu. Pick mg/dL or mmol/L in the **Glucose** menu.
+- **Blood pressure categories** follow the 2017 ACC/AHA guideline, and each
+  reading takes the higher of its systolic and diastolic categories.
