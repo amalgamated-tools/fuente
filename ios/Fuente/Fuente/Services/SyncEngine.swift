@@ -48,7 +48,8 @@ struct SyncSummary: Equatable {
 // speed: grow a little after each quick delivery, halve after a slow one or
 // one that needed a resend. A fast server ends up with fewer, larger
 // uploads; a struggling one gets smaller ones. Starts fresh every sync.
-struct BatchSizer: Equatable {
+// Plain value type, so nonisolated despite the app's MainActor default.
+nonisolated struct BatchSizer: Equatable {
     // A delivery under this grows the next batch...
     static let fast: Duration = .seconds(2)
     // ...and one at or over this halves it.

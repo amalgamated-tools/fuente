@@ -1074,16 +1074,26 @@ struct AdaptiveBatchSizeTests {
         #expect(hk.limitsRequested == [2_000, 2_000, 2_000])
     }
 
-    @Test func routesKeepTheirFixedSizeAndDontMoveTheSizer() async {
+    // A full batch of slow ECG or route deliveries would halve the size if it
+    // fed the sizer. Deletions stand in for samples, which tests can't build
+    // for these types; they're delivered the same way.
+    @Test(arguments: [
+        HKObjectType.electrocardiogramType() as HKSampleType,
+        HKSeriesType.workoutRoute() as HKSampleType,
+    ])
+    func fixedSizeTypesDontMoveTheSizer(fixedType: HKSampleType) async {
         let hk = ScriptedHealthKit()
-        let routeType = HKSeriesType.workoutRoute()
-        hk.typesToRead.insert(routeType)
+        hk.typesToRead.insert(fixedType)
+        let fixedSize = SyncEngine.batchSize(for: fixedType, default: .max)
+        hk.append((0..<fixedSize).map { _ in .delete(UUID()) }, to: fixedType)
         hk.append((0..<2_000).map { _ in .add(heartRateSample()) }, to: heartRateType)
         let destination = TimedDestination()
+        destination.durations = [.seconds(6)]
 
-        _ = await engine(hk, destination).sync(types: [routeType, heartRateType])
+        _ = await engine(hk, destination).sync(types: [fixedType, heartRateType])
 
-        #expect(hk.limitsRequested == [SyncEngine.workoutRouteBatchSize, 2_000, 3_000])
+        #expect(destination.batches.first?.deletedUUIDs.count == fixedSize)
+        #expect(hk.limitsRequested == [fixedSize, fixedSize, 2_000, 3_000])
     }
 
     @Test func onlyTheServerAdaptsByDefault() {
