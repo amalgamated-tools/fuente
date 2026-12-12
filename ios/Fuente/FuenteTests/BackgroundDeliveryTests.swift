@@ -205,7 +205,7 @@ struct BackgroundDeliveryTests {
         delivery.start(ready: Just(false))
 
         let report = observer.reportChange()
-        try await waitUntil(timeout: .seconds(10)) { report.done }
+        try await waitUntil { report.done }
         await delivery.waitForSync()
 
         #expect(counter.syncs == 1)
