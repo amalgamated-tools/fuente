@@ -79,7 +79,9 @@ struct SyncHistoryRow: View {
         parts.append(duration(entry.duration))
         var lines = [parts.joined(separator: " · ")]
         if entry.recoveredOutages > 0 {
-            lines.append("Server dropped out \(entry.recoveredOutages) time\(entry.recoveredOutages == 1 ? "" : "s"), recovered.")
+            // Short enough to fit one line; a longer version was split in two
+            // by iOS's balanced line breaking.
+            lines.append("Recovered from \(entry.recoveredOutages) server dropout\(entry.recoveredOutages == 1 ? "" : "s").")
         }
         if !entry.failedTypes.isEmpty {
             lines.append("Failed: \(entry.failedTypes.joined(separator: ", "))")
