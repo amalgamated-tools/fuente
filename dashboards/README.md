@@ -59,6 +59,7 @@ GRAFANA_DATASOURCE_UID=... \
   the last part of the data source's URL in Grafana. Without it, the
   dashboards start on your default data source.
 - `GRAFANA_FOLDER_UID` is optional and puts the dashboards in that folder.
+  Without it, dashboards you already imported stay in their folder.
 - Running the script again updates the dashboards in place, so it's how you
   pick up new versions. It also replaces any edits you saved in Grafana.
 
