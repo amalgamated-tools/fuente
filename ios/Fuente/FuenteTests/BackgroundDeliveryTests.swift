@@ -429,6 +429,25 @@ struct BackgroundDeliveryTests {
         #expect(counter.syncs == 1)
     }
 
+    // Reports made as the app opened, before iOS counted it as active,
+    // wait to settle. Leaving before they have starts their sync at once,
+    // while the app still has time.
+    @Test func leavingStartsASyncForReportsFromOpening() async throws {
+        let observer = FakeObserver()
+        let counter = Counter()
+        let delivery = makeDelivery(observer, counter: counter, settle: .seconds(600))
+        delivery.start(ready: Just(false))
+
+        _ = observer.reportChange()
+        await settle()
+        #expect(counter.syncs == 0)
+
+        delivery.appLeftScreen()
+        try await waitUntil { counter.syncs == 1 }
+        await delivery.waitForSync()
+        #expect(counter.syncs == 1)
+    }
+
     // A change skipped because the app opened while it settled is synced
     // once the app is left.
     @Test func syncsAChangeSkippedAsTheAppOpenedOnceItIsLeft() async {

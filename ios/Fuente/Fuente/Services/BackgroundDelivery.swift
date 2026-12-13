@@ -237,10 +237,11 @@ final class BackgroundDelivery {
     // Syncs what changed while the app was on screen. Straight away, with
     // no settling: iOS gives an app only a few seconds after it's left,
     // and the sync asks for more background time once it starts. A sync
-    // already waiting to start is started now; one already running syncs
-    // again after.
+    // already waiting to start is started now, including one for reports
+    // made as the app opened, before iOS counted it as active. One already
+    // running syncs again after.
     func appLeftScreen() {
-        guard !changedWhileOpen.isEmpty else { return }
+        guard !changedWhileOpen.isEmpty || !changedTypes.isEmpty else { return }
         // HealthKit was already told these changes were handled.
         waiting.append {}
         changedTypes.formUnion(changedWhileOpen)

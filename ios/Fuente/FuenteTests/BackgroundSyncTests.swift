@@ -116,8 +116,6 @@ struct BackgroundSyncTests {
         #expect(!viewModel.isExporting)
     }
 
-    // What was sent before the lock is recorded, without telling anyone to
-    // tap a button in an app they didn't open.
     // Leaving the app syncs every time, since iOS reports every type
     // when it opens, so those runs leave out syncs that sent nothing.
     @Test func leavesAnEmptySyncOutOfHistoryWhenAsked() async {
@@ -165,6 +163,8 @@ struct BackgroundSyncTests {
         #expect(viewModel.history.entries.first?.message == "✅ Up to date — no new changes.")
     }
 
+    // What was sent before the lock is recorded, without telling anyone to
+    // tap a button in an app they didn't open.
     @Test func recordsWhatItSentBeforeLocking() async {
         let hk = grantedHealthKit()
         hk.append([.add(stepSample())], to: stepCountType)
