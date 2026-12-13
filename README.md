@@ -47,10 +47,14 @@ The QR code contains your token, so don't share it or keep screenshots of it. Se
 
 Once the first sync has finished in the app, Fuente keeps the export up to date without being opened, to a folder or a server:
 
-- **When Health gets new data.** iOS wakes Fuente to send it, at most about once an hour. iOS decides exactly when.
-- **On a schedule, with Shortcuts.** Fuente adds a **Sync Fuente** action. In the Shortcuts app, create a personal automation, such as every day at 8:00 or when the iPhone starts charging, that runs **Sync Fuente** and is set to run immediately.
+- **On a schedule, with Shortcuts.** This is the reliable way. Fuente adds a **Sync Fuente** action. In the Shortcuts app, create a personal automation that runs **Sync Fuente** and is set to run immediately. Pick a time when your iPhone is usually unlocked, such as every day at 8:00. **When iPhone connects to power** also works, but only if you plug it in while it's unlocked.
+- **When Health gets new data.** A new weight, blood pressure or blood glucose reading, sleep or workout can wake Fuente, which then sends everything that changed, not just that reading. Data that changes all day, such as steps, doesn't wake it, so it doesn't use up the wake-ups iOS allows. These wake-ups are best effort: iOS decides when they happen, at most about once an hour and sometimes hours later, and one that comes while the iPhone is locked is lost until Health gets new data again.
 
-Health data can't be read while the iPhone is locked, so a background sync only runs while it's unlocked or shortly after. One that starts while it's locked does nothing and leaves no error; the next one catches up. The first sync, and any sync after **Re-export Everything on Next Sync** or a change of destination, has to run in the app.
+A few things stop background syncs:
+
+- **A locked iPhone.** Health data can't be read while it's locked. A sync that starts while it's locked, or gets locked partway through, stops quietly, and the next one catches up. Nothing is lost: the data waits in Health.
+- **Swiping Fuente away in the app switcher.** iOS then doesn't wake Fuente for new Health data until you open it again. Leave Fuente with the Home gesture instead. Shortcuts automations still run.
+- **No finished sync in the app yet.** The first sync, and any sync after **Re-export Everything on Next Sync** or a change of destination, has to finish in the app. If you've already synced with Fuente 1.0, that counts, so you don't need to sync again after updating.
 
 ## What gets exported
 

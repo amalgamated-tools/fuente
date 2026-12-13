@@ -311,4 +311,62 @@ struct BackgroundSyncTests {
         #expect(!viewModel.hasCompletedFullSync)
         #expect(await viewModel.syncInBackground() == .needsFirstSync)
     }
+
+    // MARK: Upgrading from 1.0, which didn't save the full sync marker
+
+    private func freshDefaults() -> UserDefaults {
+        let name = "BackgroundSyncTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    // Anchors a 1.0 sync would have left, without the marker.
+    private func anchorsFromAnEarlierVersion() -> InMemoryAnchorStore {
+        let anchors = InMemoryAnchorStore()
+        anchors.anchors[heartRateType.identifier] = HKQueryAnchor(fromValue: 1)
+        return anchors
+    }
+
+    private func upgradedViewModel(
+        _ hk: ScriptedHealthKit, _ anchors: InMemoryAnchorStore, _ defaults: UserDefaults
+    ) -> ExportViewModel {
+        ExportViewModel(
+            healthKit: hk, anchors: anchors, destination: RecordingDestination(),
+            upgradeDefaults: defaults
+        )
+    }
+
+    @Test func countsAnEarlierVersionsSyncAsAFullSync() {
+        let viewModel = upgradedViewModel(grantedHealthKit(), anchorsFromAnEarlierVersion(), freshDefaults())
+        #expect(viewModel.hasCompletedFullSync)
+        #expect(viewModel.fullSyncDone)
+    }
+
+    @Test func aNewInstallStillNeedsTheFirstSync() {
+        let viewModel = upgradedViewModel(grantedHealthKit(), InMemoryAnchorStore(), freshDefaults())
+        #expect(!viewModel.hasCompletedFullSync)
+    }
+
+    // After the first launch, anchors without the marker are an unfinished
+    // first sync, which must finish in the app.
+    @Test func checksForAnEarlierVersionOnlyOnce() {
+        let hk = grantedHealthKit()
+        let defaults = freshDefaults()
+        let anchors = InMemoryAnchorStore()
+        _ = upgradedViewModel(hk, anchors, defaults)
+
+        anchors.anchors[heartRateType.identifier] = HKQueryAnchor(fromValue: 1)
+        #expect(!upgradedViewModel(hk, anchors, defaults).hasCompletedFullSync)
+    }
+
+    @Test func aResetAfterTheUpgradeIsNotUndone() {
+        let hk = grantedHealthKit()
+        let defaults = freshDefaults()
+        let anchors = anchorsFromAnEarlierVersion()
+        upgradedViewModel(hk, anchors, defaults).resetSyncState()
+
+        anchors.anchors[heartRateType.identifier] = HKQueryAnchor(fromValue: 1)
+        #expect(!upgradedViewModel(hk, anchors, defaults).hasCompletedFullSync)
+    }
 }
