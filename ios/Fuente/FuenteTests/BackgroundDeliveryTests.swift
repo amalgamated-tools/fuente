@@ -20,6 +20,8 @@ struct BackgroundDeliveryTests {
         private(set) var observed: [HKSampleType] = []
         private(set) var deliveryCalls: [String] = []
         private(set) var enabled: [HKSampleType] = []
+        // Answers for each call to turn delivery off; true once used up.
+        var disableResults: [Bool] = []
         private var onChange: (@Sendable (String, @escaping @Sendable () -> Void) -> Void)?
 
         func observeChanges(to types: [HKSampleType], onChange: @escaping @Sendable (String, @escaping @Sendable () -> Void) -> Void) {
@@ -32,8 +34,9 @@ struct BackgroundDeliveryTests {
             enabled = types
         }
 
-        func disableBackgroundDelivery() async {
+        func disableBackgroundDelivery() async -> Bool {
             deliveryCalls.append("off")
+            return disableResults.isEmpty ? true : disableResults.removeFirst()
         }
 
         // Reports a change and returns a flag set once it's handled.
@@ -243,6 +246,24 @@ struct BackgroundDeliveryTests {
         #expect(observer.deliveryCalls == ["off", "on 1", "off"])
     }
 
+    // If turning delivery off fails, the state is unknown, so turning it
+    // on later clears every type first.
+    @Test func clearsEveryTypeAfterAFailedTurnOff() async {
+        let observer = FakeObserver()
+        observer.disableResults = [false]
+        let defaults = freshDefaults()
+        defaults.set([heartRateType.identifier], forKey: BackgroundDelivery.wakeTypesKey)
+        let ready = CurrentValueSubject<Bool, Never>(false)
+        let delivery = makeDelivery(observer, counter: Counter(), defaults: defaults)
+        delivery.start(ready: ready)
+        await delivery.waitForDeliveryUpdate()
+        #expect(defaults.stringArray(forKey: BackgroundDelivery.wakeTypesKey) == nil)
+
+        ready.send(true)
+        await delivery.waitForDeliveryUpdate()
+        #expect(observer.deliveryCalls == ["off", "off", "on 1"])
+    }
+
     // Asking iOS to wake the app for every type at once got its wake-ups
     // held back for hours, so only a few types wake it. Every type is
     // still observed, so changes sync while the app is in memory.
@@ -283,6 +304,24 @@ struct BackgroundDeliveryTests {
         await delivery.waitForDeliveryUpdate()
 
         #expect(observer.deliveryCalls == ["off", "on 1"])
+    }
+
+    // If HealthKit couldn't turn the old types off, the next launch has to
+    // try again rather than take the new list as done.
+    @Test func retriesTurningOffOldTypesAfterAFailure() async {
+        let observer = FakeObserver()
+        observer.disableResults = [false]
+        let defaults = freshDefaults()
+        let first = makeDelivery(observer, counter: Counter(), defaults: defaults)
+        first.start(ready: Just(true))
+        await first.waitForDeliveryUpdate()
+        #expect(defaults.stringArray(forKey: BackgroundDelivery.wakeTypesKey) == nil)
+
+        let second = makeDelivery(observer, counter: Counter(), defaults: defaults)
+        second.start(ready: Just(true))
+        await second.waitForDeliveryUpdate()
+        #expect(observer.deliveryCalls == ["off", "on 1", "off", "on 1"])
+        #expect(defaults.stringArray(forKey: BackgroundDelivery.wakeTypesKey) == [heartRateType.identifier])
     }
 
     // Each launch turns delivery on again, as Apple asks. With the same

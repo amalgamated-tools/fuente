@@ -24,7 +24,8 @@ protocol HealthChangeObserving: AnyObject {
     func observeChanges(to types: [HKSampleType], onChange: @escaping @Sendable (String, @escaping @Sendable () -> Void) -> Void)
     // Asks iOS to wake the app for these types, even when it isn't running.
     func enableBackgroundDelivery(for types: [HKSampleType]) async
-    func disableBackgroundDelivery() async
+    // Turns it off for every type. Returns false if HealthKit couldn't.
+    @discardableResult func disableBackgroundDelivery() async -> Bool
 }
 
 extension HealthKitService: HealthChangeObserving {
@@ -69,12 +70,14 @@ extension HealthKitService: HealthChangeObserving {
         Self.deliveryLogger.notice("Background delivery on for \(types.count - failed) of \(types.count) types")
     }
 
-    func disableBackgroundDelivery() async {
+    @discardableResult func disableBackgroundDelivery() async -> Bool {
         do {
             try await healthStore.disableAllBackgroundDelivery()
             Self.deliveryLogger.notice("Background delivery off")
+            return true
         } catch {
             Self.deliveryLogger.error("Couldn't turn off background delivery: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 }
@@ -231,10 +234,13 @@ final class BackgroundDelivery {
             // Every observer reports once when it starts, so a launch
             // reports every type, whatever changed. Otherwise the types
             // named are the ones that changed.
-            let detail = changed.count >= types.count
-                ? "every type, as the app just started"
-                : changed.sorted().joined(separator: ", ")
-            Self.logger.notice("Health reported new data for \(detail, privacy: .public)")
+            // Which types changed is health information, so the names
+            // are private in the log.
+            if changed.count >= types.count {
+                Self.logger.notice("Health reported new data for every type, as the app just started")
+            } else {
+                Self.logger.notice("Health reported new data for \(changed.count) types: \(changed.sorted().joined(separator: ", "), privacy: .private)")
+            }
             let work = Task { await self.syncWhenIdle() }
             let deadline = deadline
             let timer = Task {
@@ -290,15 +296,22 @@ final class BackgroundDelivery {
                 // needed when the saved list differs, or is missing, as
                 // after a build that turned on every type. An empty list
                 // means it's all off already.
+                // If turning off fails, the list isn't saved, so the next
+                // launch tries again.
                 let saved = defaults.stringArray(forKey: key)
+                var cleared = true
                 if saved != ids, saved?.isEmpty != true {
-                    await observer.disableBackgroundDelivery()
+                    cleared = await observer.disableBackgroundDelivery()
                 }
                 await observer.enableBackgroundDelivery(for: wakeTypes)
-                defaults.set(ids, forKey: key)
-            } else {
-                await observer.disableBackgroundDelivery()
+                if cleared {
+                    defaults.set(ids, forKey: key)
+                }
+            } else if await observer.disableBackgroundDelivery() {
                 defaults.set([String](), forKey: key)
+            } else {
+                // Unknown, so the next time it's turned on clears it first.
+                defaults.removeObject(forKey: key)
             }
         }
     }
