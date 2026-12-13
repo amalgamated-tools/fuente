@@ -352,6 +352,36 @@ struct BackgroundDeliveryTests {
         #expect(counter.syncs == 1)
     }
 
+    // A sync in the app that takes over reports still settling from
+    // launch tells HealthKit they were handled straight away, without
+    // waiting out the settle or syncing again on leaving.
+    @Test func aSyncWhileOpenAcknowledgesReportsSettlingFromLaunch() async throws {
+        let observer = FakeObserver()
+        let counter = Counter()
+        let started = PassthroughSubject<Void, Never>()
+        let completed = PassthroughSubject<Void, Never>()
+        let delivery = makeDelivery(observer, counter: counter, settle: .seconds(600))
+        delivery.start(
+            ready: Just(false),
+            syncStarted: started.eraseToAnyPublisher(),
+            syncCompleted: completed.eraseToAnyPublisher()
+        )
+
+        // Reported before iOS counted the app as active.
+        let handled = observer.reportChange()
+        await settle()
+        counter.active = true
+        started.send()
+        try await waitUntil { handled.done }
+        completed.send()
+        counter.active = false
+        delivery.appLeftScreen()
+        await settle()
+        await delivery.waitForSync()
+
+        #expect(counter.syncs == 0)
+    }
+
     // A change reported after a sync in the app started may have come
     // after its type was read, so that sync finishing doesn't cover it.
     @Test func aSyncWhileOpenDoesNotCoverChangesAfterItStarted() async {

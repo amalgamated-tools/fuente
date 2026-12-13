@@ -256,11 +256,13 @@ final class BackgroundDelivery {
     // Changes still settling when a sync starts with the app on screen
     // came before it, usually reported as the app opened, before iOS
     // counted it as active. The sync reads them, so they're treated as
-    // changes from while the app was open.
+    // changes from while the app was open, and their wait is ended so
+    // HealthKit is told they were handled now, not once the app is left.
     func syncDidStart() {
         if !changedTypes.isEmpty, isAppActive() {
             rememberForLeaving(changedTypes)
             changedTypes = []
+            settling?.cancel()
         }
         coveredBySync = changedWhileOpen
         changedSinceSyncStart = []
