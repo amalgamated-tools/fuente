@@ -279,6 +279,58 @@ struct BackgroundDeliveryTests {
         #expect(counter.syncs == 0)
     }
 
+    // Observers can report as the app opens, before iOS counts it as
+    // active, so those changes wait to settle. A sync started in the app
+    // during that wait covers them too.
+    @Test func aSyncWhileOpenCoversChangesStillSettling() async {
+        let observer = FakeObserver()
+        let counter = Counter()
+        counter.activeAnswers = [false]
+        counter.active = true
+        let started = PassthroughSubject<Void, Never>()
+        let completed = PassthroughSubject<Void, Never>()
+        let delivery = makeDelivery(observer, counter: counter, settle: .seconds(1))
+        delivery.start(
+            ready: Just(false),
+            syncStarted: started.eraseToAnyPublisher(),
+            syncCompleted: completed.eraseToAnyPublisher()
+        )
+
+        let report = observer.reportChange()
+        await settle()
+        started.send()
+        completed.send()
+        await delivery.waitForSync()
+        #expect(report.done)
+
+        counter.active = false
+        delivery.appLeftScreen()
+        await settle()
+        await delivery.waitForSync()
+        #expect(counter.syncs == 0)
+    }
+
+    @Test func leavingAfterAFailedSyncStillSyncsChangesThatWereSettling() async {
+        let observer = FakeObserver()
+        let counter = Counter()
+        counter.activeAnswers = [false]
+        counter.active = true
+        let started = PassthroughSubject<Void, Never>()
+        let delivery = makeDelivery(observer, counter: counter, settle: .seconds(1))
+        delivery.start(ready: Just(false), syncStarted: started.eraseToAnyPublisher())
+
+        _ = observer.reportChange()
+        await settle()
+        started.send()
+        await delivery.waitForSync()
+
+        counter.active = false
+        delivery.appLeftScreen()
+        await settle()
+        await delivery.waitForSync()
+        #expect(counter.syncs == 1)
+    }
+
     // A sync in the app that fails or is cancelled may not have read the
     // changed type, so leaving still syncs it.
     @Test func leavingAfterAFailedSyncWhileOpenStillSyncs() async {

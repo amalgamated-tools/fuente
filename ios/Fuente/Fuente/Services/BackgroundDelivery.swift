@@ -252,7 +252,15 @@ final class BackgroundDelivery {
     // A sync reads every type after it starts, so one that sends
     // everything covers what changed while the app was open before it.
     // Until it has, those changes are kept in case it fails.
+    // Changes still settling when a sync starts with the app on screen
+    // came before it, usually reported as the app opened, before iOS
+    // counted it as active. The sync reads them, so they're treated as
+    // changes from while the app was open.
     func syncDidStart() {
+        if !changedTypes.isEmpty, isAppActive() {
+            rememberForLeaving(changedTypes)
+            changedTypes = []
+        }
         coveredBySync = changedWhileOpen
         changedSinceSyncStart = []
     }
@@ -294,7 +302,8 @@ final class BackgroundDelivery {
         changedTypes = []
         // The app may have opened while the changes settled, including
         // at launch, when it's inactive for a moment before it's active.
-        if isAppActive() {
+        // Nothing left if a sync in the app took the changes over.
+        if changed.isEmpty || isAppActive() {
             rememberForLeaving(changed)
             handlers.send()
         } else {
