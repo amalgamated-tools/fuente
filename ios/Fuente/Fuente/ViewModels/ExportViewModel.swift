@@ -62,7 +62,8 @@ final class ExportViewModel: ObservableObject {
             destinationSettings: destinationSettings,
             history: SyncHistory(),
             isDeviceLocked: { !UIApplication.shared.isProtectedDataAvailable },
-            pingServer: { try await ExportClient(config: { try settings.config() }).ping() }
+            pingServer: { try await ExportClient(config: { try settings.config() }).ping() },
+            upgradeDefaults: .standard
         )
     }
 
@@ -75,7 +76,8 @@ final class ExportViewModel: ObservableObject {
         history: SyncHistory? = nil,
         batchSize: Int = SyncEngine.defaultBatchSize,
         isDeviceLocked: @escaping () -> Bool = { false },
-        pingServer: @escaping () async throws -> Void = {}
+        pingServer: @escaping () async throws -> Void = {},
+        upgradeDefaults: UserDefaults? = nil
     ) {
         self.pingServer = pingServer
         self.healthKit = healthKit
@@ -91,7 +93,33 @@ final class ExportViewModel: ObservableObject {
             batchSize: batchSize,
             isDeviceLocked: isDeviceLocked
         )
+        if let upgradeDefaults { markUpgradedSyncAsDone(defaults: upgradeDefaults) }
         self.fullSyncDone = hasCompletedFullSync
+    }
+
+    private static let upgradeCheckedKey = "fullSyncUpgradeChecked"
+
+    // 1.0 didn't save the full sync marker, so without this an upgrade
+    // would keep background sync off until the next sync in the app.
+    // Saved anchors mean 1.0 already sent the history, so they count as a
+    // full sync. Runs once: later, anchors without the marker mean a first
+    // sync that hasn't finished, which must not run in the background.
+    private func markUpgradedSyncAsDone(defaults: UserDefaults) {
+        guard !defaults.bool(forKey: Self.upgradeCheckedKey) else { return }
+        guard !hasCompletedFullSync,
+              healthKit.typesToSync.contains(where: { anchors.anchor(for: $0.identifier) != nil })
+        else {
+            defaults.set(true, forKey: Self.upgradeCheckedKey)
+            return
+        }
+        do {
+            try anchors.saveSnapshot(Data([1]), for: Self.fullSyncKey)
+            defaults.set(true, forKey: Self.upgradeCheckedKey)
+            Self.logger.notice("Counted the sync history from an earlier version as a full sync")
+        } catch {
+            // Not marked as checked, so the next launch tries again.
+            Self.logger.error("Couldn't save full sync marker on upgrade: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     func requestAuthorization() async {
