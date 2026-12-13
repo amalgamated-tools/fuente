@@ -58,6 +58,10 @@ struct BackgroundDeliveryTests {
         // up, `active` answers instead.
         var activeAnswers: [Bool] = []
         var activeChecks = 0
+        // Whether background time is held, and whether it was each time
+        // the delivery waited for a running sync.
+        var holdingBackgroundTime = false
+        var heldWhileWaiting: [Bool] = []
 
         func isActive() -> Bool {
             activeChecks += 1
@@ -97,8 +101,16 @@ struct BackgroundDeliveryTests {
                 counter.cancelled = Task.isCancelled
                 return result(counter.syncs)
             },
-            waitForIdle: { counter.waits += 1 },
+            waitForIdle: {
+                counter.waits += 1
+                counter.heldWhileWaiting.append(counter.holdingBackgroundTime)
+            },
             isAppActive: { counter.isActive() },
+            inBackgroundTime: { work in
+                counter.holdingBackgroundTime = true
+                defer { counter.holdingBackgroundTime = false }
+                return await work()
+            },
             settle: settle,
             deadline: deadline
         )
@@ -202,7 +214,9 @@ struct BackgroundDeliveryTests {
         let counter = Counter()
         counter.active = true
         let left = PassthroughSubject<Void, Never>()
-        let delivery = makeDelivery(observer, counter: counter)
+        let delivery = makeDelivery(observer, counter: counter, result: { _ in
+            .synced(SyncSummary(), message: "✅ Synced 2 new.")
+        })
         delivery.start(ready: Just(false), leftScreen: left.eraseToAnyPublisher())
 
         _ = observer.reportChange()
@@ -237,9 +251,37 @@ struct BackgroundDeliveryTests {
         #expect(counter.syncs == 0)
     }
 
-    // A sync started in the app reads every type, so the changes from
-    // before it don't need another sync when the app is left.
+    // A sync started in the app reads every type, so once it sends
+    // everything the changes from before it don't need another sync when
+    // the app is left.
     @Test func aSyncWhileOpenCoversTheChangesBeforeIt() async {
+        let observer = FakeObserver()
+        let counter = Counter()
+        counter.active = true
+        let started = PassthroughSubject<Void, Never>()
+        let completed = PassthroughSubject<Void, Never>()
+        let delivery = makeDelivery(observer, counter: counter)
+        delivery.start(
+            ready: Just(false),
+            syncStarted: started.eraseToAnyPublisher(),
+            syncCompleted: completed.eraseToAnyPublisher()
+        )
+
+        _ = observer.reportChange()
+        await settle()
+        started.send()
+        completed.send()
+        counter.active = false
+        delivery.appLeftScreen()
+        await settle()
+        await delivery.waitForSync()
+
+        #expect(counter.syncs == 0)
+    }
+
+    // A sync in the app that fails or is cancelled may not have read the
+    // changed type, so leaving still syncs it.
+    @Test func leavingAfterAFailedSyncWhileOpenStillSyncs() async {
         let observer = FakeObserver()
         let counter = Counter()
         counter.active = true
@@ -255,7 +297,84 @@ struct BackgroundDeliveryTests {
         await settle()
         await delivery.waitForSync()
 
+        #expect(counter.syncs == 1)
+    }
+
+    // A change reported after a sync in the app started may have come
+    // after its type was read, so that sync finishing doesn't cover it.
+    @Test func aSyncWhileOpenDoesNotCoverChangesAfterItStarted() async {
+        let observer = FakeObserver()
+        let counter = Counter()
+        counter.active = true
+        let started = PassthroughSubject<Void, Never>()
+        let completed = PassthroughSubject<Void, Never>()
+        let delivery = makeDelivery(observer, counter: counter)
+        delivery.start(
+            ready: Just(false),
+            syncStarted: started.eraseToAnyPublisher(),
+            syncCompleted: completed.eraseToAnyPublisher()
+        )
+
+        _ = observer.reportChange()
+        await settle()
+        started.send()
+        _ = observer.reportChange()
+        await settle()
+        completed.send()
+        counter.active = false
+        delivery.appLeftScreen()
+        await settle()
+        await delivery.waitForSync()
+
+        #expect(counter.syncs == 1)
+    }
+
+    // HealthKit won't report a change again, so a sync on leaving that
+    // didn't send everything, here because the iPhone was locked, runs
+    // again the next time the app is left. One that did doesn't.
+    @Test func retriesOnTheNextLeaveAfterASyncThatDidNotSendEverything() async {
+        let observer = FakeObserver()
+        let counter = Counter()
+        counter.active = true
+        let delivery = makeDelivery(observer, counter: counter, result: { syncs in
+            syncs == 1 ? .locked : .synced(SyncSummary(), message: "✅ Synced 1 new.")
+        })
+        delivery.start(ready: Just(false))
+
+        _ = observer.reportChange()
+        await settle()
+        counter.active = false
+        for _ in 0..<3 {
+            delivery.appLeftScreen()
+            await settle()
+            await delivery.waitForSync()
+        }
+
+        #expect(counter.syncs == 2)
+    }
+
+    // Leaving starts a sync that's still waiting for changes to settle
+    // rather than leaving it to wait out the delay without background
+    // time.
+    @Test func leavingStartsASyncWaitingToSettle() async throws {
+        let observer = FakeObserver()
+        let counter = Counter()
+        counter.active = true
+        let delivery = makeDelivery(observer, counter: counter, settle: .seconds(600))
+        delivery.start(ready: Just(false))
+
+        _ = observer.reportChange()
+        await settle()
+        counter.active = false
+        // Reported as the app leaves the screen: waits to settle.
+        _ = observer.reportChange()
+        await settle()
         #expect(counter.syncs == 0)
+
+        delivery.appLeftScreen()
+        try await waitUntil { counter.syncs == 1 }
+        await delivery.waitForSync()
+        #expect(counter.syncs == 1)
     }
 
     // A change skipped because the app opened while it settled is synced
@@ -293,6 +412,8 @@ struct BackgroundDeliveryTests {
 
         #expect(counter.syncs == 2)
         #expect(counter.waits == 1)
+        // iOS could suspend the app during the wait otherwise.
+        #expect(counter.heldWhileWaiting == [true])
         #expect(report.done)
     }
 

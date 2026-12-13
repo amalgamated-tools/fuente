@@ -24,6 +24,8 @@ final class ExportViewModel: ObservableObject {
     // Mirrors hasCompletedFullSync, so background delivery can turn on
     // after the first full sync and off after a reset.
     @Published private(set) var fullSyncDone = false
+    // Fires when a sync sends everything with no failures.
+    let syncCompleted = PassthroughSubject<Void, Never>()
 
     let healthKit: any HealthKitServiceProtocol
     let anchors: any AnchorStore
@@ -429,6 +431,7 @@ final class ExportViewModel: ObservableObject {
         // would then try to read its whole history. Once set, a later
         // failure leaves the marker alone.
         if entry.outcome == .completed {
+            syncCompleted.send()
             do {
                 try anchors.saveSnapshot(Data([1]), for: Self.fullSyncKey)
                 fullSyncDone = true
@@ -610,6 +613,13 @@ enum BackgroundSyncResult: Equatable {
 }
 
 extension BackgroundSyncResult {
+    // Whether the run read and sent every type, with nothing left over.
+    var sentEverything: Bool {
+        guard case let .synced(summary, _) = self else { return false }
+        return !summary.cancelled && !summary.pausedForLock
+            && !summary.pausedForUnavailable && summary.failedTypes.isEmpty
+    }
+
     // For the system log: the outcome and counts, without messages or
     // error text that could name a server or folder.
     var logDescription: String {

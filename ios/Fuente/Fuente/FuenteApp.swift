@@ -39,7 +39,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 .removeDuplicates()
                 .filter { $0 }
                 .map { _ in }
-                .eraseToAnyPublisher()
+                .eraseToAnyPublisher(),
+            syncCompleted: model.syncCompleted.eraseToAnyPublisher()
         )
         return true
     }
