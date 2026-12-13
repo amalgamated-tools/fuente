@@ -145,14 +145,16 @@ final class ExportViewModel: ObservableObject {
     // the sync didn't run to the end. `inBackground` is for a sync nobody
     // is watching, started by Shortcuts or new Health data.
     @discardableResult
-    func startExport(inBackground: Bool = false) -> Task<SyncSummary?, Never> {
+    func startExport(inBackground: Bool = false, recordIfEmpty: Bool = true) -> Task<SyncSummary?, Never> {
         let previous = exportTask
         previous?.cancel()
         exportGeneration &+= 1
         let generation = exportGeneration
         let task = Task { [weak self] () -> SyncSummary? in
             _ = await previous?.value
-            let summary = await self?.sync(generation: generation, inBackground: inBackground)
+            let summary = await self?.sync(
+                generation: generation, inBackground: inBackground, recordIfEmpty: recordIfEmpty
+            )
             if self?.exportGeneration == generation {
                 self?.exportTask = nil
             }
@@ -175,7 +177,10 @@ final class ExportViewModel: ObservableObject {
     // It only sends what changed since the last sync, so it never starts
     // the first full export: that can take minutes, more than iOS gives an
     // app in the background. It never interrupts a sync already running.
-    func syncInBackground() async -> BackgroundSyncResult {
+    // `recordIfEmpty` false leaves a sync that sent nothing out of Sync
+    // History: iOS reports every type each time the app opens, so leaving
+    // the app often finds nothing new.
+    func syncInBackground(recordIfEmpty: Bool = true) async -> BackgroundSyncResult {
         guard exportTask == nil, !isExporting else { return .alreadySyncing }
         // Health data can't be read while locked. Not an error: the next
         // run catches up.
@@ -192,7 +197,7 @@ final class ExportViewModel: ObservableObject {
         // Cancelling the caller, for example when background time runs
         // out, stops only this sync, never one the app started.
         guard !Task.isCancelled else { return .stopped("Stopped before it started.") }
-        let task = startExport(inBackground: true)
+        let task = startExport(inBackground: true, recordIfEmpty: recordIfEmpty)
         let summary = await withTaskCancellationHandler {
             await task.value
         } onCancel: {
@@ -340,7 +345,7 @@ final class ExportViewModel: ObservableObject {
     }
 
     // Returns nil if a newer sync superseded this one before it finished.
-    func sync(generation: UInt64, inBackground: Bool = false) async -> SyncSummary? {
+    func sync(generation: UInt64, inBackground: Bool = false, recordIfEmpty: Bool = true) async -> SyncSummary? {
         guard exportGeneration == generation else { return nil }
         let startedAt = Date()
         let statusBefore = statusMessage
@@ -425,7 +430,12 @@ final class ExportViewModel: ObservableObject {
         let entry = Self.historyEntry(
             for: summary, startedAt: startedAt, destination: destination, message: statusMessage
         )
-        history.record(entry)
+        if !recordIfEmpty, Self.sentNothing(entry) {
+            self.statusMessage = statusBefore
+            Self.logger.notice("Sync sent nothing; not recorded")
+        } else {
+            history.record(entry)
+        }
         // Only a sync with no failures marks the full history as sent: a
         // type that failed may have no anchor yet, and a background sync
         // would then try to read its whole history. Once set, a later
@@ -490,6 +500,12 @@ final class ExportViewModel: ObservableObject {
         guard let retry = progress.retry else { return syncing }
         return syncing + "\nServer not responding. Trying again in \(retry.delay.components.seconds) s "
             + "(attempt \(retry.attempt) of \(retry.maxAttempts))…"
+    }
+
+    // Finished cleanly with nothing to send or recover.
+    static func sentNothing(_ entry: SyncHistoryEntry) -> Bool {
+        entry.outcome == .completed && entry.recordsSent == 0
+            && entry.deletionsSent == 0 && entry.recoveredOutages == 0
     }
 
     static func lockedBeforeSending(_ summary: SyncSummary) -> Bool {

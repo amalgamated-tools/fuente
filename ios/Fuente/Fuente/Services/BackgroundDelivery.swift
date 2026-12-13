@@ -94,7 +94,7 @@ final class BackgroundDelivery {
         return BackgroundDelivery(
             observer: observer,
             types: model.healthKit.typesToSync,
-            sync: { await model.syncInBackground() },
+            sync: { await model.syncInBackground(recordIfEmpty: false) },
             waitForIdle: { await model.waitUntilIdle() },
             isAppActive: { UIApplication.shared.applicationState == .active },
             inBackgroundTime: { work in
@@ -298,13 +298,13 @@ final class BackgroundDelivery {
             rememberForLeaving(changed)
             handlers.send()
         } else {
-            // Every observer reports once when it starts, so a launch
-            // reports every type, whatever changed. Otherwise the types
-            // named are the ones that changed.
+            // Every observer reports when the app launches or opens, so
+            // that reports every type, whatever changed. Otherwise the
+            // types named are the ones that changed.
             // Which types changed is health information, so the names
             // are private in the log.
             if changed.count >= types.count {
-                Self.logger.notice("Health reported new data for every type, as the app just started")
+                Self.logger.notice("Health reported new data for every type, as the app opened")
             } else {
                 Self.logger.notice("Health reported new data for \(changed.count) types: \(changed.sorted().joined(separator: ", "), privacy: .private)")
             }

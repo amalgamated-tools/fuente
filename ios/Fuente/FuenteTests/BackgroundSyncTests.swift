@@ -6,6 +6,7 @@
 //  Shortcuts action runs. Uses the fakes from SyncEngineTests.
 //
 
+import Combine
 import Foundation
 import HealthKit
 import Testing
@@ -117,6 +118,53 @@ struct BackgroundSyncTests {
 
     // What was sent before the lock is recorded, without telling anyone to
     // tap a button in an app they didn't open.
+    // Leaving the app syncs every time, since iOS reports every type
+    // when it opens, so those runs leave out syncs that sent nothing.
+    @Test func leavesAnEmptySyncOutOfHistoryWhenAsked() async {
+        let viewModel = makeViewModel(healthKit: grantedHealthKit())
+        _ = await viewModel.startExport().value
+        viewModel.statusMessage = "before"
+        var completed = 0
+        let sub = viewModel.syncCompleted.sink { completed += 1 }
+        defer { sub.cancel() }
+
+        let result = await viewModel.syncInBackground(recordIfEmpty: false)
+
+        guard case let .synced(summary, _) = result else {
+            Issue.record("Expected a sync, got \(result)")
+            return
+        }
+        #expect(summary.recordsSent == 0)
+        #expect(result.sentEverything)
+        #expect(completed == 1)
+        #expect(viewModel.history.entries.count == 1)
+        #expect(viewModel.statusMessage == "before")
+    }
+
+    @Test func recordsASyncThatSentSomethingEvenWhenEmptyOnesAreLeftOut() async {
+        let hk = grantedHealthKit()
+        let viewModel = makeViewModel(healthKit: hk)
+        _ = await viewModel.startExport().value
+
+        hk.append([.add(heartRateSample(80))], to: heartRateType)
+        _ = await viewModel.syncInBackground(recordIfEmpty: false)
+
+        #expect(viewModel.history.entries.count == 2)
+        #expect(viewModel.history.entries.first?.recordsSent == 1)
+    }
+
+    // A Shortcuts run that finds nothing new is still recorded, so an
+    // automation can be seen to have run.
+    @Test func recordsAnEmptySyncFromShortcuts() async {
+        let viewModel = makeViewModel(healthKit: grantedHealthKit())
+        _ = await viewModel.startExport().value
+
+        _ = await viewModel.syncInBackground()
+
+        #expect(viewModel.history.entries.count == 2)
+        #expect(viewModel.history.entries.first?.message == "✅ Up to date — no new changes.")
+    }
+
     @Test func recordsWhatItSentBeforeLocking() async {
         let hk = grantedHealthKit()
         hk.append([.add(stepSample())], to: stepCountType)
