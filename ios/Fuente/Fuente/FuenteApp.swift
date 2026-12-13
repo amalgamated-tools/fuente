@@ -5,6 +5,7 @@
 //  Created by Patrick Veverka on 6/20/26.
 //
 
+import Combine
 import SwiftUI
 
 @main
@@ -27,7 +28,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        BackgroundDelivery.shared?.start(ready: ExportViewModel.shared.$fullSyncDone)
+        let model = ExportViewModel.shared
+        BackgroundDelivery.shared?.start(
+            ready: model.$fullSyncDone,
+            leftScreen: NotificationCenter.default
+                .publisher(for: UIApplication.didEnterBackgroundNotification)
+                .map { _ in }
+                .eraseToAnyPublisher(),
+            syncStarted: model.$isExporting
+                .removeDuplicates()
+                .filter { $0 }
+                .map { _ in }
+                .eraseToAnyPublisher()
+        )
         return true
     }
 }

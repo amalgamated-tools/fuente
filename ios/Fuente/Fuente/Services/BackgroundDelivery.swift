@@ -138,9 +138,14 @@ final class BackgroundDelivery {
     // for.
     private var waiting: [() -> Void] = []
     private var changedTypes: Set<String> = []
+    // Types reported while the app was on screen and not synced since.
+    // Leaving the app syncs them, so a change isn't held until the next
+    // wake-up just because the app was open when it came.
+    private var changedWhileOpen: Set<String> = []
     private var pending: Task<Void, Never>?
     private var deliveryUpdate: Task<Void, Never>?
     private var readiness: AnyCancellable?
+    private var appEvents: Set<AnyCancellable> = []
 
     // `settle` is how long to wait after a change before syncing: HealthKit
     // reports each type separately, so one Watch sync can wake the app for
@@ -178,7 +183,13 @@ final class BackgroundDelivery {
     // `ready` is true: once the first full sync has finished in the app.
     // Before that, waking the app would only waste battery, since a
     // background sync won't start the full export.
-    func start(ready: some Publisher<Bool, Never>) {
+    // `leftScreen` fires when the app goes to the background, and
+    // `syncStarted` when any sync starts.
+    func start(
+        ready: some Publisher<Bool, Never>,
+        leftScreen: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher(),
+        syncStarted: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher()
+    ) {
         guard !started else { return }
         started = true
         // Held strongly: the observers run for the life of the app.
@@ -188,21 +199,45 @@ final class BackgroundDelivery {
         readiness = ready.removeDuplicates().sink { [weak self] ready in
             self?.setDelivery(enabled: ready)
         }
+        leftScreen.sink { [weak self] in self?.appLeftScreen() }.store(in: &appEvents)
+        syncStarted.sink { [weak self] in self?.syncDidStart() }.store(in: &appEvents)
     }
 
     // Runs one sync for every change reported within `settle` of the
-    // first. With the app on screen the person syncs themselves, so this
-    // also ignores the report each observer makes when it starts.
+    // first. A change reported with the app on screen, including the
+    // report each observer makes when it starts, waits until the app is
+    // left, so a sync never runs while the person is using the app.
     func changeObserved(_ type: String, _ done: @escaping () -> Void) {
-        guard !isAppActive() else { return done() }
+        guard !isAppActive() else {
+            changedWhileOpen.insert(type)
+            return done()
+        }
         waiting.append(done)
         changedTypes.insert(type)
         scheduleSync()
     }
 
-    private func scheduleSync() {
+    // Syncs what changed while the app was on screen. Straight away, with
+    // no settling: iOS gives an app only a few seconds after it's left,
+    // and the sync asks for more background time once it starts.
+    func appLeftScreen() {
+        guard !changedWhileOpen.isEmpty else { return }
+        // HealthKit was already told these changes were handled.
+        waiting.append {}
+        changedTypes.formUnion(changedWhileOpen)
+        changedWhileOpen = []
+        scheduleSync(after: .zero)
+    }
+
+    // A sync reads every type after it starts, so it covers what changed
+    // while the app was open.
+    func syncDidStart() {
+        changedWhileOpen = []
+    }
+
+    private func scheduleSync(after delay: Duration? = nil) {
         guard pending == nil else { return }
-        let settle = settle
+        let settle = delay ?? settle
         pending = Task { [weak self] in
             try? await Task.sleep(for: settle)
             await self?.runSync()
@@ -229,6 +264,7 @@ final class BackgroundDelivery {
         // The app may have opened while the changes settled, including
         // at launch, when it's inactive for a moment before it's active.
         if isAppActive() {
+            changedWhileOpen.formUnion(changed)
             handlers.send()
         } else {
             // Every observer reports once when it starts, so a launch
@@ -262,6 +298,7 @@ final class BackgroundDelivery {
         if isAppActive() {
             let next = Acknowledgement(waiting)
             waiting = []
+            changedWhileOpen.formUnion(changedTypes)
             changedTypes = []
             next.send()
         } else {

@@ -194,6 +194,90 @@ struct BackgroundDeliveryTests {
         #expect(report.done)
     }
 
+    // A change reported while the app is open, such as the one every
+    // observer reports at launch, is synced once the app is left, so it
+    // isn't held until the next wake-up.
+    @Test func syncsChangesFromWhileOpenOnceTheAppIsLeft() async {
+        let observer = FakeObserver()
+        let counter = Counter()
+        counter.active = true
+        let left = PassthroughSubject<Void, Never>()
+        let delivery = makeDelivery(observer, counter: counter)
+        delivery.start(ready: Just(false), leftScreen: left.eraseToAnyPublisher())
+
+        _ = observer.reportChange()
+        _ = observer.reportChange()
+        await settle()
+        await delivery.waitForSync()
+        #expect(counter.syncs == 0)
+
+        counter.active = false
+        left.send()
+        await settle()
+        await delivery.waitForSync()
+        #expect(counter.syncs == 1)
+
+        // Leaving again with nothing new doesn't sync.
+        left.send()
+        await settle()
+        await delivery.waitForSync()
+        #expect(counter.syncs == 1)
+    }
+
+    @Test func leavingWithoutChangesDoesNotSync() async {
+        let observer = FakeObserver()
+        let counter = Counter()
+        let delivery = makeDelivery(observer, counter: counter)
+        delivery.start(ready: Just(false))
+
+        delivery.appLeftScreen()
+        await settle()
+        await delivery.waitForSync()
+
+        #expect(counter.syncs == 0)
+    }
+
+    // A sync started in the app reads every type, so the changes from
+    // before it don't need another sync when the app is left.
+    @Test func aSyncWhileOpenCoversTheChangesBeforeIt() async {
+        let observer = FakeObserver()
+        let counter = Counter()
+        counter.active = true
+        let started = PassthroughSubject<Void, Never>()
+        let delivery = makeDelivery(observer, counter: counter)
+        delivery.start(ready: Just(false), syncStarted: started.eraseToAnyPublisher())
+
+        _ = observer.reportChange()
+        await settle()
+        started.send()
+        counter.active = false
+        delivery.appLeftScreen()
+        await settle()
+        await delivery.waitForSync()
+
+        #expect(counter.syncs == 0)
+    }
+
+    // A change skipped because the app opened while it settled is synced
+    // once the app is left.
+    @Test func syncsAChangeSkippedAsTheAppOpenedOnceItIsLeft() async {
+        let observer = FakeObserver()
+        let counter = Counter()
+        counter.activeAnswers = [false, true]
+        let delivery = makeDelivery(observer, counter: counter)
+        delivery.start(ready: Just(false))
+
+        _ = observer.reportChange()
+        await settle()
+        await delivery.waitForSync()
+        #expect(counter.syncs == 0)
+
+        delivery.appLeftScreen()
+        await settle()
+        await delivery.waitForSync()
+        #expect(counter.syncs == 1)
+    }
+
     // A sync the app or Shortcuts started may have read the type before
     // it changed, so the change gets a sync once that one finishes.
     @Test func syncsAgainAfterASyncThatWasAlreadyRunning() async {
