@@ -19,25 +19,30 @@ struct BackgroundDeliveryTests {
     final class FakeObserver: HealthChangeObserving, @unchecked Sendable {
         private(set) var observed: [HKSampleType] = []
         private(set) var deliveryCalls: [String] = []
-        private var onChange: (@Sendable (@escaping @Sendable () -> Void) -> Void)?
+        private(set) var enabled: [HKSampleType] = []
+        // Answers for each call to turn delivery off; true once used up.
+        var disableResults: [Bool] = []
+        private var onChange: (@Sendable (String, @escaping @Sendable () -> Void) -> Void)?
 
-        func observeChanges(to types: [HKSampleType], onChange: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void) {
+        func observeChanges(to types: [HKSampleType], onChange: @escaping @Sendable (String, @escaping @Sendable () -> Void) -> Void) {
             observed = types
             self.onChange = onChange
         }
 
         func enableBackgroundDelivery(for types: [HKSampleType]) async {
             deliveryCalls.append("on \(types.count)")
+            enabled = types
         }
 
-        func disableBackgroundDelivery() async {
+        func disableBackgroundDelivery() async -> Bool {
             deliveryCalls.append("off")
+            return disableResults.isEmpty ? true : disableResults.removeFirst()
         }
 
         // Reports a change and returns a flag set once it's handled.
-        func reportChange() -> Handled {
+        func reportChange(to type: HKSampleType = heartRateType) -> Handled {
             let handled = Handled()
-            onChange? { Task { @MainActor in handled.done = true } }
+            onChange?(type.identifier) { Task { @MainActor in handled.done = true } }
             return handled
         }
     }
@@ -62,9 +67,20 @@ struct BackgroundDeliveryTests {
 
     private let bloodPressure = HKCorrelationType.correlationType(forIdentifier: .bloodPressure)!
 
+    // A store of its own per test, so tests don't share saved settings.
+    private func freshDefaults() -> UserDefaults {
+        let name = "BackgroundDeliveryTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
     private func makeDelivery(
         _ observer: FakeObserver,
         counter: Counter,
+        types: [HKSampleType]? = nil,
+        wakeTypes: [HKSampleType] = [heartRateType],
+        defaults: UserDefaults? = nil,
         result: @escaping (Int) -> BackgroundSyncResult = { _ in .locked },
         settle: Duration = .milliseconds(20),
         deadline: Duration = .seconds(60),
@@ -72,7 +88,9 @@ struct BackgroundDeliveryTests {
     ) -> BackgroundDelivery {
         BackgroundDelivery(
             observer: observer,
-            types: [heartRateType, bloodPressure],
+            types: types ?? [heartRateType, bloodPressure],
+            wakeTypes: wakeTypes,
+            defaults: defaults ?? freshDefaults(),
             sync: {
                 counter.syncs += 1
                 await duringSync()
@@ -119,12 +137,12 @@ struct BackgroundDeliveryTests {
         let observer = FakeObserver()
         let counter = Counter()
         var late: Handled?
-        let delivery = makeDelivery(observer, counter: counter) {
+        let delivery = makeDelivery(observer, counter: counter, duringSync: {
             if counter.syncs == 1 {
                 late = observer.reportChange()
                 for _ in 0..<20 { await Task.yield() }
             }
-        }
+        })
         delivery.start(ready: Just(false))
 
         let first = observer.reportChange()
@@ -226,6 +244,103 @@ struct BackgroundDeliveryTests {
         await delivery.waitForDeliveryUpdate()
 
         #expect(observer.deliveryCalls == ["off", "on 1", "off"])
+    }
+
+    // If turning delivery off fails, the state is unknown, so turning it
+    // on later clears every type first.
+    @Test func clearsEveryTypeAfterAFailedTurnOff() async {
+        let observer = FakeObserver()
+        observer.disableResults = [false]
+        let defaults = freshDefaults()
+        defaults.set([heartRateType.identifier], forKey: BackgroundDelivery.wakeTypesKey)
+        let ready = CurrentValueSubject<Bool, Never>(false)
+        let delivery = makeDelivery(observer, counter: Counter(), defaults: defaults)
+        delivery.start(ready: ready)
+        await delivery.waitForDeliveryUpdate()
+        #expect(defaults.stringArray(forKey: BackgroundDelivery.wakeTypesKey) == nil)
+
+        ready.send(true)
+        await delivery.waitForDeliveryUpdate()
+        #expect(observer.deliveryCalls == ["off", "off", "on 1"])
+    }
+
+    // Asking iOS to wake the app for every type at once got its wake-ups
+    // held back for hours, so only a few types wake it. Every type is
+    // still observed, so changes sync while the app is in memory.
+    @Test func wakesOnlyForTheWakeTypes() async {
+        let observer = FakeObserver()
+        let delivery = makeDelivery(
+            observer, counter: Counter(),
+            types: [heartRateType, stepCountType, bloodPressure],
+            wakeTypes: [stepCountType, HKQuantityType(.bodyMass)]
+        )
+        delivery.start(ready: Just(true))
+        await delivery.waitForDeliveryUpdate()
+
+        #expect(observer.observed == [heartRateType, stepCountType])
+        // Body mass isn't synced here, so it can't wake the app.
+        #expect(observer.enabled == [stepCountType])
+    }
+
+    // A build that turned on every type left them on. HealthKit can only
+    // turn them all off, so that happens once before the wake types go on.
+    @Test func turnsOffTypesLeftOnByAnOlderBuild() async {
+        let observer = FakeObserver()
+        let defaults = freshDefaults()
+        let delivery = makeDelivery(observer, counter: Counter(), defaults: defaults)
+        delivery.start(ready: Just(true))
+        await delivery.waitForDeliveryUpdate()
+
+        #expect(observer.deliveryCalls == ["off", "on 1"])
+        #expect(defaults.stringArray(forKey: BackgroundDelivery.wakeTypesKey) == [heartRateType.identifier])
+    }
+
+    @Test func turnsOffTypesDroppedFromTheWakeTypes() async {
+        let observer = FakeObserver()
+        let defaults = freshDefaults()
+        defaults.set([heartRateType.identifier, stepCountType.identifier], forKey: BackgroundDelivery.wakeTypesKey)
+        let delivery = makeDelivery(observer, counter: Counter(), defaults: defaults)
+        delivery.start(ready: Just(true))
+        await delivery.waitForDeliveryUpdate()
+
+        #expect(observer.deliveryCalls == ["off", "on 1"])
+    }
+
+    // If HealthKit couldn't turn the old types off, the next launch has to
+    // try again rather than take the new list as done.
+    @Test func retriesTurningOffOldTypesAfterAFailure() async {
+        let observer = FakeObserver()
+        observer.disableResults = [false]
+        let defaults = freshDefaults()
+        let first = makeDelivery(observer, counter: Counter(), defaults: defaults)
+        first.start(ready: Just(true))
+        await first.waitForDeliveryUpdate()
+        #expect(defaults.stringArray(forKey: BackgroundDelivery.wakeTypesKey) == nil)
+
+        let second = makeDelivery(observer, counter: Counter(), defaults: defaults)
+        second.start(ready: Just(true))
+        await second.waitForDeliveryUpdate()
+        #expect(observer.deliveryCalls == ["off", "on 1", "off", "on 1"])
+        #expect(defaults.stringArray(forKey: BackgroundDelivery.wakeTypesKey) == [heartRateType.identifier])
+    }
+
+    // Each launch turns delivery on again, as Apple asks. With the same
+    // types nothing is turned off, which would ask iOS for new wake-ups.
+    @Test func leavesTheSameWakeTypesOnAtLaunch() async {
+        let observer = FakeObserver()
+        let defaults = freshDefaults()
+        defaults.set([heartRateType.identifier], forKey: BackgroundDelivery.wakeTypesKey)
+        let delivery = makeDelivery(observer, counter: Counter(), defaults: defaults)
+        delivery.start(ready: Just(true))
+        await delivery.waitForDeliveryUpdate()
+
+        #expect(observer.deliveryCalls == ["on 1"])
+    }
+
+    // A wake type that isn't synced would never be enabled.
+    @Test func everyWakeTypeIsSynced() {
+        let synced = HealthKitService().typesToSync
+        #expect(BackgroundDelivery.wakeTypes.allSatisfy(synced.contains))
     }
 
     @Test func startsOnlyOnce() {
