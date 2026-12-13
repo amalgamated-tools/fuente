@@ -140,16 +140,17 @@ final class ExportViewModel: ObservableObject {
     // Kicks off a sync, retaining the Task so it can be cancelled. A
     // cancelled sync may still be finishing an upload; the new sync waits for
     // it so the server applies batches in order. The task's value is nil if
-    // the sync didn't run to the end.
+    // the sync didn't run to the end. `inBackground` is for a sync nobody
+    // is watching, started by Shortcuts or new Health data.
     @discardableResult
-    func startExport() -> Task<SyncSummary?, Never> {
+    func startExport(inBackground: Bool = false) -> Task<SyncSummary?, Never> {
         let previous = exportTask
         previous?.cancel()
         exportGeneration &+= 1
         let generation = exportGeneration
         let task = Task { [weak self] () -> SyncSummary? in
             _ = await previous?.value
-            let summary = await self?.sync(generation: generation)
+            let summary = await self?.sync(generation: generation, inBackground: inBackground)
             if self?.exportGeneration == generation {
                 self?.exportTask = nil
             }
@@ -189,13 +190,15 @@ final class ExportViewModel: ObservableObject {
         // Cancelling the caller, for example when background time runs
         // out, stops only this sync, never one the app started.
         guard !Task.isCancelled else { return .stopped("Stopped before it started.") }
-        let task = startExport()
+        let task = startExport(inBackground: true)
         let summary = await withTaskCancellationHandler {
             await task.value
         } onCancel: {
             task.cancel()
         }
         guard let summary else { return .stopped(statusMessage) }
+        // Locked before anything was sent: the same as locked at the start.
+        if Self.lockedBeforeSending(summary) { return .locked }
         return .synced(summary, message: statusMessage)
     }
 
@@ -335,9 +338,10 @@ final class ExportViewModel: ObservableObject {
     }
 
     // Returns nil if a newer sync superseded this one before it finished.
-    func sync(generation: UInt64) async -> SyncSummary? {
+    func sync(generation: UInt64, inBackground: Bool = false) async -> SyncSummary? {
         guard exportGeneration == generation else { return nil }
         let startedAt = Date()
+        let statusBefore = statusMessage
         let destination = destinationSettings.kind.rawValue
 
         // Catch a missing server address once, rather than as the same
@@ -397,9 +401,22 @@ final class ExportViewModel: ObservableObject {
             )
         }
 
+        // Health data becomes unreadable a few seconds after the phone
+        // locks, so a background sync can pass the check at its start and
+        // then pause. With nothing sent, that's no more worth recording
+        // than a run that started locked: an automation at bedtime would
+        // fill Sync History with them.
+        if inBackground, Self.lockedBeforeSending(summary) {
+            self.isExporting = false
+            self.exportProgress = 0.0
+            self.statusMessage = statusBefore
+            Self.logger.notice("Background sync paused for lock before sending anything; not recorded")
+            return summary
+        }
+
         self.isExporting = false
         self.exportProgress = 1.0
-        self.statusMessage = Self.message(for: summary)
+        self.statusMessage = Self.message(for: summary, inBackground: inBackground)
         Self.logger.notice(
             "Sync ended: \(summary.recordsSent) sent, \(summary.deletionsSent) deleted, \(summary.failedTypes.count) types failed, \(summary.recoveredOutages) outages recovered, paused for lock: \(summary.pausedForLock), paused for server: \(summary.pausedForUnavailable)"
         )
@@ -472,8 +489,13 @@ final class ExportViewModel: ObservableObject {
             + "(attempt \(retry.attempt) of \(retry.maxAttempts))…"
     }
 
-    static func message(for summary: SyncSummary) -> String {
-        let message = baseMessage(for: summary)
+    static func lockedBeforeSending(_ summary: SyncSummary) -> Bool {
+        summary.pausedForLock && summary.recordsSent == 0 && summary.deletionsSent == 0
+    }
+
+    // `inBackground` drops "Tap Sync", which only makes sense in the app.
+    static func message(for summary: SyncSummary, inBackground: Bool = false) -> String {
+        let message = baseMessage(for: summary, inBackground: inBackground)
         switch summary.recoveredOutages {
         case 0:
             return message
@@ -485,7 +507,7 @@ final class ExportViewModel: ObservableObject {
         }
     }
 
-    private static func baseMessage(for summary: SyncSummary) -> String {
+    private static func baseMessage(for summary: SyncSummary, inBackground: Bool) -> String {
         var counts: String
         if summary.recordsSent == 0 && summary.deletionsSent == 0 {
             counts = "no new changes"
@@ -496,6 +518,9 @@ final class ExportViewModel: ObservableObject {
             }
         }
 
+        if summary.pausedForLock, inBackground {
+            return "⏸️ Synced \(counts) before your iPhone locked. Fuente will send the rest next time."
+        }
         if summary.pausedForLock {
             return "⏸️ Sync paused because your iPhone locked. Synced \(counts) so far. "
                 + "Tap Sync to continue where it left off."
@@ -569,7 +594,8 @@ final class ExportViewModel: ObservableObject {
 enum BackgroundSyncResult: Equatable {
     // Ran to the end. `message` is what the status line says.
     case synced(SyncSummary, message: String)
-    // The iPhone is locked, so Health data can't be read. Nothing was tried.
+    // The iPhone is locked, so Health data can't be read. Nothing was sent,
+    // and nothing recorded in Sync History.
     case locked
     // Another sync is running. It may have read a type before it changed.
     case alreadySyncing

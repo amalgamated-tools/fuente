@@ -3,9 +3,9 @@
 //  Fuente
 //
 //  Syncs when Health gets new data, with the app closed. HealthKit wakes
-//  the app (at most hourly per type) and runs the observer query's
-//  handler; this runs the same incremental sync as the Sync Fuente
-//  Shortcuts action, then tells HealthKit it's done.
+//  the app (at most hourly per type, for a few types) and runs the
+//  observer query's handler; this runs the same incremental sync as the
+//  Sync Fuente Shortcuts action, then tells HealthKit it's done.
 //
 
 import Combine
@@ -18,9 +18,10 @@ import UIKit
 // fake it.
 protocol HealthChangeObserving: AnyObject {
     // Starts a long-running observer query for each type. `onChange` runs
-    // off the main thread and gets a handler to call once the change is
-    // dealt with; HealthKit backs off if it isn't called.
-    func observeChanges(to types: [HKSampleType], onChange: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void)
+    // off the main thread and gets the changed type's identifier and a
+    // handler to call once the change is dealt with; HealthKit backs off if
+    // it isn't called.
+    func observeChanges(to types: [HKSampleType], onChange: @escaping @Sendable (String, @escaping @Sendable () -> Void) -> Void)
     // Asks iOS to wake the app for these types, even when it isn't running.
     func enableBackgroundDelivery(for types: [HKSampleType]) async
     func disableBackgroundDelivery() async
@@ -31,7 +32,7 @@ extension HealthKitService: HealthChangeObserving {
 
     // One query per type, so a type that can't be observed doesn't stop
     // the others.
-    func observeChanges(to types: [HKSampleType], onChange: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void) {
+    func observeChanges(to types: [HKSampleType], onChange: @escaping @Sendable (String, @escaping @Sendable () -> Void) -> Void) {
         for type in types {
             healthStore.execute(Self.observerQuery(for: type, onChange: onChange))
         }
@@ -41,7 +42,7 @@ extension HealthKitService: HealthChangeObserving {
     // calls it on a queue of its own.
     nonisolated private static func observerQuery(
         for type: HKSampleType,
-        onChange: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void
+        onChange: @escaping @Sendable (String, @escaping @Sendable () -> Void) -> Void
     ) -> HKObserverQuery {
         HKObserverQuery(sampleType: type, predicate: nil) { _, completion, error in
             if let error {
@@ -49,12 +50,12 @@ extension HealthKitService: HealthChangeObserving {
                 completion()
                 return
             }
-            onChange { completion() }
+            onChange(type.identifier) { completion() }
         }
     }
 
     // Hourly keeps battery use low. Types that allow less often get their
-    // own limit from iOS.
+    // own limit from iOS. Each type turned on asks iOS for a wake-up.
     func enableBackgroundDelivery(for types: [HKSampleType]) async {
         var failed = 0
         for type in types {
@@ -100,8 +101,29 @@ final class BackgroundDelivery {
         )
     }()
 
+    // The types that wake the app, from those it syncs. Each wake syncs
+    // every type, so only types people log by hand or that change a few
+    // times a day are here. iOS holds back an app's wake-ups for hours
+    // once it asks for too many: turning on all of Fuente's types at once
+    // did that, and types like steps or heart rate change every few
+    // minutes. Blood pressure's two values are saved together, so one
+    // of them is enough; a scale saves weight with its other readings.
+    nonisolated static let wakeTypes: [HKSampleType] = [
+        HKQuantityType(.bodyMass),
+        HKQuantityType(.bloodPressureSystolic),
+        HKQuantityType(.bloodGlucose),
+        HKCategoryType(.sleepAnalysis),
+        HKObjectType.workoutType(),
+    ]
+
+    // Where the types background delivery is on for are kept, so a change
+    // to `wakeTypes` turns off the ones dropped.
+    static let wakeTypesKey = "backgroundDeliveryTypes"
+
     private let observer: any HealthChangeObserving
     private let types: [HKSampleType]
+    private let wakeTypes: [HKSampleType]
+    private let defaults: UserDefaults
     private let sync: () async -> BackgroundSyncResult
     private let waitForIdle: () async -> Void
     private let isAppActive: () -> Bool
@@ -109,8 +131,10 @@ final class BackgroundDelivery {
     private let deadline: Duration
 
     private var started = false
-    // Handlers for changes the next sync will send.
+    // Handlers for changes the next sync will send, and the types they're
+    // for.
     private var waiting: [() -> Void] = []
+    private var changedTypes: Set<String> = []
     private var pending: Task<Void, Never>?
     private var deliveryUpdate: Task<Void, Never>?
     private var readiness: AnyCancellable?
@@ -123,6 +147,8 @@ final class BackgroundDelivery {
     init(
         observer: any HealthChangeObserving,
         types: [HKSampleType],
+        wakeTypes: [HKSampleType] = BackgroundDelivery.wakeTypes,
+        defaults: UserDefaults = .standard,
         sync: @escaping () async -> BackgroundSyncResult,
         waitForIdle: @escaping () async -> Void,
         isAppActive: @escaping () -> Bool,
@@ -131,7 +157,12 @@ final class BackgroundDelivery {
     ) {
         // Blood pressure readings are correlations, which can't be
         // observed. Their systolic and diastolic values can.
-        self.types = types.filter { !($0 is HKCorrelationType) }
+        let types = types.filter { !($0 is HKCorrelationType) }
+        self.types = types
+        // Every type is observed, so a change syncs while the app is in
+        // memory, but only these wake it.
+        self.wakeTypes = wakeTypes.filter(types.contains)
+        self.defaults = defaults
         self.observer = observer
         self.sync = sync
         self.waitForIdle = waitForIdle
@@ -148,8 +179,8 @@ final class BackgroundDelivery {
         guard !started else { return }
         started = true
         // Held strongly: the observers run for the life of the app.
-        observer.observeChanges(to: types) { done in
-            Task { @MainActor in self.changeObserved(done) }
+        observer.observeChanges(to: types) { type, done in
+            Task { @MainActor in self.changeObserved(type, done) }
         }
         readiness = ready.removeDuplicates().sink { [weak self] ready in
             self?.setDelivery(enabled: ready)
@@ -159,9 +190,14 @@ final class BackgroundDelivery {
     // Runs one sync for every change reported within `settle` of the
     // first. With the app on screen the person syncs themselves, so this
     // also ignores the report each observer makes when it starts.
-    func changeObserved(_ done: @escaping () -> Void) {
+    func changeObserved(_ type: String, _ done: @escaping () -> Void) {
         guard !isAppActive() else { return done() }
         waiting.append(done)
+        changedTypes.insert(type)
+        scheduleSync()
+    }
+
+    private func scheduleSync() {
         guard pending == nil else { return }
         let settle = settle
         pending = Task { [weak self] in
@@ -185,11 +221,20 @@ final class BackgroundDelivery {
     private func runSync() async {
         let handlers = Acknowledgement(waiting)
         waiting = []
+        let changed = changedTypes
+        changedTypes = []
         // The app may have opened while the changes settled, including
         // at launch, when it's inactive for a moment before it's active.
         if isAppActive() {
             handlers.send()
         } else {
+            // Every observer reports once when it starts, so a launch
+            // reports every type, whatever changed. Otherwise the types
+            // named are the ones that changed.
+            let detail = changed.count >= types.count
+                ? "every type, as the app just started"
+                : changed.sorted().joined(separator: ", ")
+            Self.logger.notice("Health reported new data for \(detail, privacy: .public)")
             let work = Task { await self.syncWhenIdle() }
             let deadline = deadline
             let timer = Task {
@@ -207,10 +252,14 @@ final class BackgroundDelivery {
         pending = nil
         // Changes reported mid-sync may have come after their type was
         // read, so they get a sync of their own.
-        if !waiting.isEmpty {
-            let next = waiting
+        guard !waiting.isEmpty else { return }
+        if isAppActive() {
+            let next = Acknowledgement(waiting)
             waiting = []
-            next.forEach { changeObserved($0) }
+            changedTypes = []
+            next.send()
+        } else {
+            scheduleSync()
         }
     }
 
@@ -230,13 +279,26 @@ final class BackgroundDelivery {
     private func setDelivery(enabled: Bool) {
         let previous = deliveryUpdate
         let observer = observer
-        let types = types
+        let wakeTypes = wakeTypes
+        let ids = wakeTypes.map(\.identifier)
+        let defaults = defaults
+        let key = Self.wakeTypesKey
         deliveryUpdate = Task {
             await previous?.value
             if enabled {
-                await observer.enableBackgroundDelivery(for: types)
+                // HealthKit can only turn off every type at once. That's
+                // needed when the saved list differs, or is missing, as
+                // after a build that turned on every type. An empty list
+                // means it's all off already.
+                let saved = defaults.stringArray(forKey: key)
+                if saved != ids, saved?.isEmpty != true {
+                    await observer.disableBackgroundDelivery()
+                }
+                await observer.enableBackgroundDelivery(for: wakeTypes)
+                defaults.set(ids, forKey: key)
             } else {
                 await observer.disableBackgroundDelivery()
+                defaults.set([String](), forKey: key)
             }
         }
     }

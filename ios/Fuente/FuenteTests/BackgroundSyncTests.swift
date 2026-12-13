@@ -94,6 +94,70 @@ struct BackgroundSyncTests {
         #expect(viewModel.statusMessage == "✅ Synced 1 new.")
     }
 
+    // Health data becomes unreadable a few seconds after the phone locks,
+    // so a sync can pass the check at its start and then pause. With
+    // nothing sent, that's the same as starting locked.
+    @Test func skipsQuietlyWhenItLocksBeforeSendingAnything() async {
+        let hk = grantedHealthKit()
+        let destination = RecordingDestination()
+        let viewModel = makeViewModel(healthKit: hk, destination: destination)
+        _ = await viewModel.startExport().value
+        let sent = destination.batches.count
+
+        hk.append([.add(heartRateSample(80))], to: heartRateType)
+        hk.failingTypes = [heartRateType.identifier]
+        hk.failure = HKError(.errorDatabaseInaccessible)
+
+        #expect(await viewModel.syncInBackground() == .locked)
+        #expect(destination.batches.count == sent)
+        #expect(viewModel.history.entries.count == 1)
+        #expect(viewModel.statusMessage == "✅ Synced 1 new.")
+        #expect(!viewModel.isExporting)
+    }
+
+    // What was sent before the lock is recorded, without telling anyone to
+    // tap a button in an app they didn't open.
+    @Test func recordsWhatItSentBeforeLocking() async {
+        let hk = grantedHealthKit()
+        hk.append([.add(stepSample())], to: stepCountType)
+        let viewModel = makeViewModel(healthKit: hk)
+        _ = await viewModel.startExport().value
+
+        // Heart rate syncs before steps.
+        hk.append([.add(heartRateSample(80))], to: heartRateType)
+        hk.append([.add(stepSample(200))], to: stepCountType)
+        hk.failingTypes = [stepCountType.identifier]
+        hk.failure = HKError(.errorDatabaseInaccessible)
+        let result = await viewModel.syncInBackground()
+
+        let expected = "⏸️ Synced 1 new before your iPhone locked. Fuente will send the rest next time."
+        guard case let .synced(summary, message) = result else {
+            Issue.record("Expected a sync, got \(result)")
+            return
+        }
+        #expect(summary.recordsSent == 1)
+        #expect(summary.pausedForLock)
+        #expect(message == expected)
+        #expect(viewModel.history.entries.count == 2)
+        #expect(viewModel.history.entries.first?.outcome == .pausedForLock)
+        #expect(viewModel.history.entries.first?.message == expected)
+    }
+
+    // In the app, a pause still says how to carry on.
+    @Test func syncInTheAppStillSaysTapSyncWhenItLocks() async {
+        let hk = grantedHealthKit()
+        let viewModel = makeViewModel(healthKit: hk)
+        _ = await viewModel.startExport().value
+
+        hk.append([.add(heartRateSample(80))], to: heartRateType)
+        hk.failingTypes = [heartRateType.identifier]
+        hk.failure = HKError(.errorDatabaseInaccessible)
+        _ = await viewModel.startExport().value
+
+        #expect(viewModel.history.entries.count == 2)
+        #expect(viewModel.statusMessage.hasSuffix("Tap Sync to continue where it left off."))
+    }
+
     @Test func doesNotInterruptARunningSync() async {
         let hk = grantedHealthKit()
         let anchors = InMemoryAnchorStore()
