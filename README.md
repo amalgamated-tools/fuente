@@ -12,7 +12,7 @@ The Fuente app collects nothing about you. The optional server sends a one-time 
 ## Quick start: export to a folder
 
 1. Install the app (see [Getting the app](#getting-the-app)).
-2. Open Fuente and tap **Grant Health Permissions**. Turn on everything you want exported.
+2. Open Fuente and tap **Continue**. Turn on everything you want exported.
 3. Tap the gear icon, set **Sync To** to **Folder**, tap **Choose Folder…**, pick a folder (iCloud Drive works well), then tap **Save**.
 4. Tap **Sync to Folder**. Keep the app open and the screen on for the first sync. With years of data it can take a few minutes.
 
@@ -39,7 +39,7 @@ To host it on Render instead of your own machine, see [On Render](#on-render).
    ```
 
 3. Scan the code with the iPhone Camera app, tap the Fuente banner, check the address, and tap **Connect**.
-4. In Fuente, tap **Grant Health Permissions**, then **Sync to Fuente Server**.
+4. In Fuente, tap **Continue** and choose your Health data, then **Sync to Fuente Server**.
 
 The QR code contains your token, so don't share it or keep screenshots of it. See [Running the server](#running-the-server) for PostgreSQL, HTTPS and all the settings.
 
