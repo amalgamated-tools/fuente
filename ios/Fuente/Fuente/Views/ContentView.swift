@@ -42,12 +42,22 @@ struct ContentView: View {
             Spacer()
             
             if !viewModel.isAuthorized {
-                Button(action: {
-                    Task { await viewModel.requestAuthorization() }
-                }) {
-                    Text("Grant Health Permissions")
+                // App Review (5.1.1(iv)): the button before the Health sheet
+                // must read Continue/Next, not ask the user to grant access.
+                VStack(spacing: 16) {
+                    Text("Fuente exports the Health data you choose to the destination you set up. Next, iOS asks which types of data Fuente can read. You can change this later in Settings.")
+                        .font(Brand.medium(15, relativeTo: .subheadline))
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+
+                    Button(action: {
+                        Task { await viewModel.requestAuthorization() }
+                    }) {
+                        Text("Continue")
+                    }
+                    .buttonStyle(BrandButtonStyle())
                 }
-                .buttonStyle(BrandButtonStyle())
             } else {
                 if viewModel.isExporting {
                     VStack(spacing: 16) {

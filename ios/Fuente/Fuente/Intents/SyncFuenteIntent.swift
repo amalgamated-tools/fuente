@@ -51,7 +51,7 @@ enum SyncFuenteError: Error, CustomLocalizedStringResourceConvertible {
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .needsPermission:
-            "Open Fuente and tap Grant Health Permissions first."
+            "Open Fuente and tap Continue to choose which Health data it can read."
         case .needsFirstSync:
             "Open Fuente and run the first sync there. After that, this action sends only what's new."
         case let .didNotStart(reason):
